@@ -1,0 +1,402 @@
+#include <Arduino.h>
+#include <vector>
+#include <algorithm>
+
+// Papa vous aime Cherie Martin Sylvestre Ulysse!
+
+struct Score;
+
+// ---------------------------------------------------------------------
+// 1) NOTE ENUM & HELPERS
+// ---------------------------------------------------------------------
+enum Note {
+  C4, CS4, D4, DS4, E4, F4, FS4, G4,
+  GS4, _A4, AS4, B4, C5, Rest
+};
+
+int noteToNoteIndex(Note n) {
+  switch (n) {
+    case C4:  return 0;
+    case CS4: return 1;
+    case D4:  return 2;
+    case DS4: return 3;
+    case E4:  return 4;
+    case F4:  return 5;
+    case FS4: return 6;
+    case G4:  return 7;
+    case GS4: return 8;
+    case _A4: return 9;
+    case AS4: return 10;
+    case B4:  return 11;
+    case C5:  return 12;
+    default:  return -1;  // For Rest or unrecognized
+  }
+}
+
+// ---------------------------------------------------------------------
+// 2) DATA STRUCTS
+// ---------------------------------------------------------------------
+struct NoteDuration {
+  Note note;
+  double duration;
+};
+
+struct Score {
+  double eighth_note_duration_seconds;
+  // melody[measureIndex][voiceIndex] => vector of NoteDuration
+  std::vector<std::vector<std::vector<NoteDuration>>> melody;
+};
+
+struct Event {
+  unsigned long time_us;   // Microseconds from measure start
+  bool turnOn;             // true => note ON, false => note OFF
+  Note note;
+  double duration_seconds; // for logging / debugging
+  int measureIndex;
+  int voiceIndex;
+};
+
+// ---------------------------------------------------------------------
+// 3) GLOBALS FOR PLAYBACK
+// ---------------------------------------------------------------------
+std::vector<std::vector<Event>> measureEvents;  // measure -> events
+unsigned long measureStartTime_us = 0;
+int currentMeasure = 0;
+int currentEventIndex = 0;
+bool playing = false;  // Will set to true when we load a new song
+
+// Which notes (0..12) are currently ON
+bool notesOn[13] = { false };
+
+// ---------------------------------------------------------------------
+// 4) SHIFT REGISTER PINS & HELPERS (adjust for your wiring)
+// ---------------------------------------------------------------------
+const int SN1_DATA  = 35;  // For notes 0..7
+const int SN1_CLOCK = 36;
+const int SN1_LATCH = 37;
+
+const int SN2_DATA  = 38;  // For notes 8..12
+const int SN2_CLOCK = 39;
+const int SN2_LATCH = 40;
+
+String byteToBinaryString(uint8_t b) {
+  String s;
+  for (int i = 7; i >= 0; i--) {
+    s += (b & (1 << i)) ? '1' : '0';
+  }
+  return s;
+}
+
+void updateSolenoids() {
+  // SN1 => notes 0..7
+  uint8_t first_byte = 0;
+  for (int i = 0; i < 8; i++) {
+    if (i < 13 && notesOn[i]) {
+      first_byte |= (1 << i);
+    }
+  }
+  // SN2 => notes 8..12
+  uint8_t second_byte = 0;
+  for (int i = 8; i < 13; i++) {
+    if (notesOn[i]) {
+      second_byte |= (1 << (i - 8));
+    }
+  }
+
+  // Send first_byte to SN1
+  digitalWrite(SN1_LATCH, LOW);
+  shiftOut(SN1_DATA, SN1_CLOCK, MSBFIRST, first_byte);
+  digitalWrite(SN1_LATCH, HIGH);
+
+  // Send second_byte to SN2
+  digitalWrite(SN2_LATCH, LOW);
+  shiftOut(SN2_DATA, SN2_CLOCK, MSBFIRST, second_byte);
+  digitalWrite(SN2_LATCH, HIGH);
+
+  // Debug (optional):
+  // Serial.print("SN2 SN1: ");
+  // Serial.print(byteToBinaryString(second_byte));
+  // Serial.print(" ");
+  // Serial.println(byteToBinaryString(first_byte));
+}
+
+void snLow(int data_pin, int clock_pin, int latch_pin) {
+  digitalWrite(latch_pin, LOW);
+  shiftOut(data_pin, clock_pin, MSBFIRST, 0x00);
+  digitalWrite(latch_pin, HIGH);
+}
+void sn1Low() { snLow(SN1_DATA, SN1_CLOCK, SN1_LATCH); }
+void sn2Low() { snLow(SN2_DATA, SN2_CLOCK, SN2_LATCH); }
+
+// ---------------------------------------------------------------------
+// 5) PULSE TIMING CONFIG & CONCURRENCY
+// ---------------------------------------------------------------------
+const int basePulseMicrosec = 7900; // base pulse in microseconds
+const int pulseDelta[13] = {
+  -1500,  // C4
+  -1100,  // C#4
+  -150,   // D4
+  -900,   // D#4
+  -400,   // E4
+  -600,   // F4
+  1500,   // F#4
+  1100,   // G4
+  -900,   // G#4
+  -200,   // A4
+  1000,   // A#4
+  1500,   // B4
+     0    // C5
+};
+
+double concurrencyFactor(int concurrencyCount) {
+  // concurrency=1 => factor=1.0, concurrency=2 => ~1.3, concurrency=3 => ~1.6, etc.
+  return 1.0 + 0.3 * (concurrencyCount - 1);
+}
+
+// ---------------------------------------------------------------------
+// HELPER: Build measureEvents from a Score
+// ---------------------------------------------------------------------
+void buildEventsFromScore(const Score &sn) {
+  measureEvents.clear();  // Clear any previous events
+
+  // For each measure => build ON/OFF events
+  for (size_t measureIndex = 0; measureIndex < sn.melody.size(); measureIndex++) {
+    auto &measure = sn.melody[measureIndex];
+    std::vector<Event> events;
+
+    // We do it per-voice here:
+    for (size_t voiceIndex = 0; voiceIndex < measure.size(); voiceIndex++) {
+      auto &voice = measure[voiceIndex];
+      unsigned long currentTimeUs = 0; // reset at start of each voice
+
+      for (auto &nd : voice) {
+        double durationSecs = nd.duration * sn.eighth_note_duration_seconds;
+        unsigned long noteDurationUs = (unsigned long)(durationSecs * 1e6);
+
+        // If not Rest => schedule ON & OFF
+        if (nd.note != Rest) {
+          int idx = noteToNoteIndex(nd.note);
+          if (idx >= 0 && idx < 13) {
+            long adjustedPulse = basePulseMicrosec + pulseDelta[idx];
+            if (adjustedPulse < 0) {
+              adjustedPulse = 0;
+            }
+            unsigned long offDelayUs = (unsigned long)adjustedPulse;
+
+            // ON event
+            Event onEv;
+            onEv.time_us          = currentTimeUs;
+            onEv.turnOn           = true;
+            onEv.note             = nd.note;
+            onEv.duration_seconds = durationSecs;
+            onEv.measureIndex     = measureIndex;
+            onEv.voiceIndex       = voiceIndex;
+            events.push_back(onEv);
+
+            // OFF event
+            Event offEv;
+            offEv.time_us          = currentTimeUs + offDelayUs;
+            offEv.turnOn           = false;
+            offEv.note             = nd.note;
+            offEv.duration_seconds = durationSecs;
+            offEv.measureIndex     = measureIndex;
+            offEv.voiceIndex       = voiceIndex;
+            events.push_back(offEv);
+          }
+        }
+
+        // Dummy event for measure timing
+        Event dummyEv;
+        dummyEv.time_us          = currentTimeUs + noteDurationUs;
+        dummyEv.turnOn           = false;
+        dummyEv.note             = Rest;
+        dummyEv.duration_seconds = durationSecs;
+        dummyEv.measureIndex     = measureIndex;
+        dummyEv.voiceIndex       = voiceIndex;
+        events.push_back(dummyEv);
+
+        currentTimeUs += noteDurationUs;
+      }
+    }
+
+    // Sort events by time
+    std::sort(events.begin(), events.end(), [](const Event &a, const Event &b) {
+      return a.time_us < b.time_us;
+    });
+
+    measureEvents.push_back(events);
+  }
+}
+
+// ---------------------------------------------------------------------
+// HELPER: Start playing a given score from scratch
+// ---------------------------------------------------------------------
+void playScore(const Score &score) {
+  // Turn off any currently playing notes
+  for (int i = 0; i < 13; i++) {
+    notesOn[i] = false;
+  }
+  updateSolenoids();
+
+  // Build the measureEvents from this Score
+  buildEventsFromScore(score);
+
+  // Set up for playback
+  if (!measureEvents.empty()) {
+    measureStartTime_us = micros();
+    currentMeasure = 0;
+    currentEventIndex = 0;
+    playing = true;
+    Serial.println("Starting playback of new random score.");
+  } else {
+    playing = false;
+    Serial.println("No measures found in the chosen score. Nothing to play.");
+  }
+}
+
+// ---------------------------------------------------------------------
+// HELPER: Pick a random Score out of the 8, and return it
+// ---------------------------------------------------------------------
+Score pickRandomScore() {
+//  return casse_noisette();
+  // We'll pick a random integer from 0..7
+  // Make sure randomSeed() is called in setup so it's truly random each boot.
+  int r = random(8);
+  switch (r) {
+    case 0: return silent_night();
+    case 1: return casse_noisette();
+    case 2: return last_christmas();
+    case 3: return somewhere_in_my_memory();
+    case 4: return vive_le_vent();
+    case 5: return we_wish();
+    case 6: return rocking_around();
+    case 7: return petit_papa_noel();
+    default: return somewhere_in_my_memory();
+  }
+}
+
+// ---------------------------------------------------------------------
+// TIMING FOR RANDOM PLAYBACK
+// ---------------------------------------------------------------------
+unsigned long nextSongMillis = 2000;  // Start first playback at 2s after boot
+
+// (5 minutes in milliseconds)
+const unsigned long songInterval = 5UL * 60UL * 1000UL; 
+
+// ---------------------------------------------------------------------
+// 7) SETUP
+// ---------------------------------------------------------------------
+void setup() {
+
+  // Use ESP32 hardware RNG for an initial seed
+  randomSeed(esp_random());
+
+  pinMode(SN1_DATA,  OUTPUT);
+  pinMode(SN1_CLOCK, OUTPUT);
+  pinMode(SN1_LATCH, OUTPUT);
+
+  pinMode(SN2_DATA,  OUTPUT);
+  pinMode(SN2_CLOCK, OUTPUT);
+  pinMode(SN2_LATCH, OUTPUT);
+
+  sn1Low();
+  sn2Low();
+
+  // We're not starting to play immediately; we wait for nextSongMillis
+  playing = false;
+
+//  Serial.begin(115200);
+
+  // Wait for Serial to initialize (especially important on some boards)
+//  while (!Serial) { }
+}
+
+// ---------------------------------------------------------------------
+// 8) MAIN LOOP
+// ---------------------------------------------------------------------
+void loop() {
+  unsigned long nowMs = millis();
+
+  // If we're not currently playing and it's time for the next song:
+  if (!playing && (nowMs >= nextSongMillis)) {
+    // Pick a random score and play it
+    Score rnd = pickRandomScore();
+    playScore(rnd);
+
+    // Schedule the next random song 15 minutes from now
+    nextSongMillis = nowMs + songInterval;
+  }
+
+  // If we are playing, run the event logic:
+  if (playing) {
+    if (currentMeasure >= (int)measureEvents.size()) {
+      // All measures are done
+      playing = false;
+      Serial.println("All measures played for this score. Waiting for next interval...");
+      sn1Low();
+      sn2Low();
+      return;
+    }
+
+    auto &events = measureEvents[currentMeasure];
+    unsigned long nowUs = micros();
+
+    // Process due events
+    while (currentEventIndex < (int)events.size() &&
+           (nowUs - measureStartTime_us) >= events[currentEventIndex].time_us) {
+
+      Event &e = events[currentEventIndex];
+      if (e.note != Rest) {
+        int noteIdx = noteToNoteIndex(e.note);
+        if (noteIdx >= 0 && noteIdx < 13) {
+          if (e.turnOn) {
+            // Concurrency-based extension
+            int alreadyOn = 0;
+            for (int i = 0; i < 13; i++) {
+              if (notesOn[i]) {
+                alreadyOn++;
+              }
+            }
+            int concurrency = alreadyOn + 1;
+
+            // Shift OFF event for this note
+            for (int j = currentEventIndex + 1; j < (int)events.size(); j++) {
+              if (!events[j].turnOn && (events[j].note == e.note)) {
+                unsigned long onTimeUs  = e.time_us;
+                unsigned long offTimeUs = events[j].time_us;
+                unsigned long lengthUs  = offTimeUs - onTimeUs;
+
+                double factor          = concurrencyFactor(concurrency);
+                unsigned long newLenUs = (unsigned long)(lengthUs * factor);
+
+                events[j].time_us      = onTimeUs + newLenUs;
+                break;
+              }
+            }
+            // Turn this note ON
+            notesOn[noteIdx] = true;
+          } else {
+            // Turn the note OFF
+            notesOn[noteIdx] = false;
+          }
+          // Update shift registers
+          updateSolenoids();
+        }
+      }
+
+      currentEventIndex++;
+    }
+
+    // If measure is done, move on
+    if (currentEventIndex >= (int)events.size()) {
+      currentMeasure++;
+      if (currentMeasure < (int)measureEvents.size()) {
+        measureStartTime_us = micros();
+        currentEventIndex = 0;
+      } else {
+        playing = false;
+        Serial.println("All measures played for this score. Waiting for next interval...");
+      }
+    }
+  }
+}
