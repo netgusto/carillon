@@ -255,13 +255,13 @@ void playScore(const Score &score) {
 }
 
 // ---------------------------------------------------------------------
-// HELPER: Pick a random Score out of the 8, and return it
+// HELPER: Pick a random Score out of the 9, and return it
 // ---------------------------------------------------------------------
 Score pickRandomScore() {
 //  return casse_noisette();
-  // We'll pick a random integer from 0..7
+  // We'll pick a random integer from 0..8
   // Make sure randomSeed() is called in setup so it's truly random each boot.
-  int r = random(8);
+  int r = random(9);
   switch (r) {
     case 0: return silent_night();
     case 1: return casse_noisette();
@@ -271,6 +271,7 @@ Score pickRandomScore() {
     case 5: return we_wish();
     case 6: return rocking_around();
     case 7: return petit_papa_noel();
+    case 8: return carol_of_the_bells();
     default: return somewhere_in_my_memory();
   }
 }

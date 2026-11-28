@@ -685,3 +685,107 @@ Score petit_papa_noel() {
 
     return score;
 }
+
+Score carol_of_the_bells() {
+    Score score;
+    // Carol of the Bells (Leontovych), transposed G minor -> F minor to fit C4..C5.
+    // Voices 2-3 are harmony from the original choral texture: comment them out if the hardware struggles.
+    // Matching the Rust code: 2.0 / 8.0
+    score.eighth_note_duration_seconds = 2.0 / 8.0;
+
+    score.melody = {
+
+        // measure 0: Intro: ostinato alone (2 bars)
+        {
+            {  // Voice 1 (melody)
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8},
+                {GS4, 1.0}, {F4, 2.0}
+            }
+        },
+
+        // measure 1: Ostinato + descending line underneath
+        {
+            {  // Voice 1 (melody)
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8},
+                {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0},
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}
+            },
+            {  // Voice 2
+                {F4, 6.0}, {DS4, 6.0}, {CS4, 6.0}, {C4, 6.0}
+            }
+        },
+
+        // measure 2: Motif a third higher, ostinato below (parallel thirds)
+        {
+            {  // Voice 1 (melody)
+                {C5, 2.2}, {AS4, 0.8}, {C5, 1.0}, {GS4, 2.0}, {C5, 2.2}, {AS4, 0.8},
+                {C5, 1.0}, {GS4, 2.0}, {C5, 2.2}, {AS4, 0.8}, {C5, 1.0}, {GS4, 2.0},
+                {C5, 2.2}, {AS4, 0.8}, {C5, 1.0}, {GS4, 2.0}
+            },
+            {  // Voice 2
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8},
+                {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0},
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}
+            }
+        },
+
+        // measure 3: Climax: Db chord, thirds rising into C5, then sixths and fifths
+        {
+            {  // Voice 1 (melody)
+                {GS4, 2.2}, {GS4, 0.8}, {GS4, 1.0}, {AS4, 1.0}, {C5, 1.0}, {C5, 2.2},
+                {C5, 0.8}, {C5, 1.0}, {AS4, 1.0}, {GS4, 1.0}, {AS4, 2.2}, {AS4, 0.8},
+                {AS4, 1.0}, {C5, 1.0}, {AS4, 1.0}, {F4, 2.2}, {F4, 0.8}, {F4, 1.0},
+                {F4, 2.0}
+            },
+            {  // Voice 2
+                {F4, 2.2}, {F4, 0.8}, {F4, 1.0}, {G4, 1.0}, {GS4, 1.0}, {GS4, 2.2},
+                {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}, {CS4, 2.2}, {CS4, 0.8}, {CS4, 1.0},
+                {DS4, 1.0}, {CS4, 1.0}, {C4, 2.2}, {C4, 0.8}, {C4, 1.0}, {C4, 2.0}
+            },
+            {  // Voice 3
+                {CS4, 4.0}, {DS4, 2.0}, {Rest, 18.0}
+            }
+        },
+
+        // measure 4: Scale runs as quick flourishes
+        {
+            {  // Voice 1 (melody)
+                {C4, 0.75}, {D4, 0.75}, {E4, 0.75}, {F4, 0.75}, {G4, 0.75}, {GS4, 0.75},
+                {AS4, 1.0}, {C5, 1.0}, {AS4, 2.0}, {GS4, 2.0}, {C4, 0.75}, {D4, 0.75},
+                {E4, 0.75}, {F4, 0.75}, {G4, 0.75}, {GS4, 0.75}, {AS4, 1.0}, {C5, 1.0},
+                {AS4, 2.0}, {GS4, 2.0}
+            },
+            {  // Voice 2
+                {Rest, 4.5}, {D4, 2.0}, {E4, 2.0}, {F4, 2.0}, {Rest, 4.5}, {D4, 2.0},
+                {E4, 2.0}, {F4, 2.0}
+            }
+        },
+
+        // measure 5: Ostinato returns with the descending line
+        {
+            {  // Voice 1 (melody)
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8},
+                {GS4, 1.0}, {F4, 2.0}, {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0},
+                {GS4, 2.2}, {G4, 0.8}, {GS4, 1.0}, {F4, 2.0}
+            },
+            {  // Voice 2
+                {F4, 6.0}, {DS4, 6.0}, {CS4, 6.0}, {C4, 6.0}
+            }
+        },
+
+        // measure 6: Ending: held tonic, closing echo, rolled F minor chord (C4 -> F4 -> Ab4)
+        {
+            {  // Voice 1 (melody)
+                {F4, 6.0}, {C5, 2.0}, {AS4, 1.0}, {C5, 1.15}, {F4, 6.0}
+            },
+            {  // Voice 2
+                {C4, 6.0}, {Rest, 4.0}, {C4, 6.15}
+            },
+            {  // Voice 3
+                {Rest, 10.3}, {GS4, 5.85}
+            }
+        }
+    };
+
+    return score;
+}
