@@ -100,11 +100,11 @@ You need: the machine on its 12 V supply, a laptop with a microphone (the laptop
 
 7. **Put the firmware back** (`arduino-cli upload ... .` from the sketch folder, without the board options), and listen to a few tunes, especially Carol of the Bells (most chords).
 
-8. **Keep the data.** Copy the recordings, compressed (`gst-launch-1.0 filesrc location=x.wav ! wavparse ! audioconvert ! flacenc ! filesink location=x.flac`), with their `.json` logs and the analysis reports, to a dated folder. `calibrate.py analyse` reads the FLAC files directly, so any session can be re-analysed later.
+8. **Keep the data.** Compress the recordings (`gst-launch-1.0 filesrc location=x.wav ! wavparse ! audioconvert ! flacenc ! filesink location=x.flac`) and put them, with their `.json` logs, the plans and the analysis reports, in `calibration/data/<date>/`, then commit. `calibrate.py analyse` reads the FLAC files directly, so any session can be re-analysed later, for example `python3 calibrate.py analyse travel data/2026-11-29/triads`. A session is about 100 MB.
 
 ## 2026-11-29
 
-Machine on a 12 V supply (what provides it was not recorded), laptop microphone 1 to 2 m away. C#4 and G4 were not wired and could not be measured; their values in `carillon.ino` are placeholders. The recordings (FLAC), strike logs, plans and analysis reports are in `calibration-data/2026-11-29/` next to the repositories (not in git):
+Machine on a 12 V supply (what provides it was not recorded), laptop microphone 1 to 2 m away. C#4 and G4 were not wired and could not be measured; their values in `carillon.ino` are placeholders. The recordings (FLAC), strike logs (`.log.json`), plans (`.plan.json`) and analysis reports (`analysis-*.txt`) are in `calibration/data/2026-11-29/`:
 
 | Recording | What it is |
 |---|---|

@@ -1,0 +1,56 @@
+chords: each bell against itself struck alone at that level (lost = more than 10 dB down), and the first impact against the fastest of its bells alone
+  loud 2 bells, stretch 0.0: median  -2.6 dB, worst  -3.9 dB, lost 0/20, first impact later by +1.5 ms = 1.5 ms per extra bell
+  loud 3 bells, stretch 0.0: median  -7.4 dB, worst -20.1 dB, lost 4/36, first impact later by +3.5 ms = 1.8 ms per extra bell
+  loud 2 bells, stretch 0.12: median  -0.9 dB, worst  -5.1 dB, lost 0/20, first impact later by +1.4 ms = 1.4 ms per extra bell
+  loud 3 bells, stretch 0.12: median  -3.1 dB, worst  -9.4 dB, lost 0/36, first impact later by +2.8 ms = 1.4 ms per extra bell
+  loud 2 bells, stretch 0.25: median  -2.3 dB, worst  -7.9 dB, lost 0/20, first impact later by +1.5 ms = 1.5 ms per extra bell
+  loud 3 bells, stretch 0.25: median  -6.4 dB, worst -15.4 dB, lost 6/36, first impact later by +2.9 ms = 1.5 ms per extra bell
+  soft 3 bells, stretch 0.18: median  -0.9 dB, worst  -4.7 dB, lost 0/36, first impact later by +2.7 ms = 1.3 ms per extra bell
+  soft 3 bells, stretch 0.25: median  +1.2 dB, worst  -6.8 dB, lost 0/36, first impact later by +2.1 ms = 1.0 ms per extra bell
+
+per chord (median over repeats, dB against alone):
+  loud stretch 0.0   C4  -5.0   D#4  -6.1   F#4 -16.5
+  loud stretch 0.12  C4  -1.1   D#4  -4.6   F#4  -8.4
+  loud stretch 0.25  C4  -4.6   D#4  -7.2   F#4  -8.5
+  loud stretch 0.0   C4  -6.6   E4  -5.3   A4  -9.0
+  loud stretch 0.12  C4  -0.6   E4  -1.7   A4  -4.6
+  loud stretch 0.25  C4  -5.1   E4  -8.6   A4 -15.2
+  loud stretch 0.0   C4  -1.1   F4  -1.6
+  loud stretch 0.12  C4  +0.4   F4  +0.2
+  loud stretch 0.25  C4  -0.0   F4  -2.4
+  loud stretch 0.0   D4  -5.6   F4  -5.1   A#4  -8.4
+  loud stretch 0.12  D4  -2.0   F4  -1.7   A#4  -1.3
+  loud stretch 0.25  D4  -6.1   F4  -8.3   A#4  -2.5
+  loud stretch 0.0   D4  -1.6   B4  -3.5
+  loud stretch 0.12  D4  -0.9   B4  -2.6
+  loud stretch 0.25  D4  -6.9   B4  -2.3
+  loud stretch 0.0   D#4  -7.6   F#4 -20.1   B4  -7.4
+  loud stretch 0.12  D#4  -4.1   F#4  -7.1   B4  -4.2
+  loud stretch 0.25  D#4 -11.6   F#4  -7.7   B4  -8.2
+  loud stretch 0.0   D#4  -3.9   C5  -3.8
+  loud stretch 0.12  D#4  -4.7   C5  -2.9
+  loud stretch 0.25  D#4  -3.8   C5  -2.1
+  loud stretch 0.0   E4  -5.4   G#4  -8.7   B4  -7.7
+  loud stretch 0.12  E4  -1.7   G#4  -3.0   B4  -3.1
+  loud stretch 0.25  E4  -2.8   G#4  -3.9   B4  -8.8
+  loud stretch 0.0   F4  -1.2   G#4  -2.9
+  loud stretch 0.12  F4  +0.3   G#4  -0.4
+  loud stretch 0.25  F4  +0.2   G#4  -2.5
+  loud stretch 0.0   F4  -6.1   A4  -8.5   C5  -8.4
+  loud stretch 0.12  F4  -1.3   A4  -4.2   C5  -3.9
+  loud stretch 0.25  F4  -7.3   A4  -7.6   C5  -5.6
+  loud stretch 0.0   G#4  -2.1   C5  -3.5
+  loud stretch 0.12  G#4  -0.7   C5  -2.4
+  loud stretch 0.25  G#4  -4.2   C5  -2.0
+  soft stretch 0.18  C4  +0.2   D#4  -3.5   F#4  -3.8
+  soft stretch 0.25  C4  +2.0   D#4  -2.1   F#4  -5.7
+  soft stretch 0.18  C4  +0.6   E4  -0.5   A4  -0.7
+  soft stretch 0.25  C4  +1.7   E4  +1.8   A4  +1.2
+  soft stretch 0.18  D4  -1.6   F4  -1.5   A#4  +2.1
+  soft stretch 0.25  D4  +1.7   F4  +0.9   A#4  +4.0
+  soft stretch 0.18  D#4  -3.5   F#4  -3.5   B4  -0.8
+  soft stretch 0.25  D#4  -2.6   F#4  -3.8   B4  +0.1
+  soft stretch 0.18  E4  -0.8   G#4  -2.3   B4  +0.4
+  soft stretch 0.25  E4  +0.9   G#4  +0.4   B4  +1.1
+  soft stretch 0.18  F4  -1.1   A4  -1.1   C5  +0.3
+  soft stretch 0.25  F4  +1.3   A4  +1.1   C5  +2.1

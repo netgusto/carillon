@@ -1,0 +1,42 @@
+chords: each bell against itself struck alone at that level (lost = more than 10 dB down), and the first impact against the fastest of its bells alone
+  light 2 bells, stretch 0.1: median -13.4 dB, worst -54.5 dB, lost 11/20, first impact later by +2.7 ms = 2.7 ms per extra bell
+  light 3 bells, stretch 0.1: median -44.8 dB, worst -70.0 dB, lost 32/36, first impact later by +14.8 ms = 7.4 ms per extra bell
+  light 2 bells, stretch 0.18: median  +0.2 dB, worst -11.1 dB, lost 1/20, first impact later by +0.7 ms = 0.7 ms per extra bell
+  light 3 bells, stretch 0.18: median  -1.1 dB, worst -40.5 dB, lost 4/36, first impact later by +2.1 ms = 1.1 ms per extra bell
+  light 2 bells, stretch 0.25: median  +3.6 dB, worst  +0.3 dB, lost 0/20, first impact later by -0.2 ms = -0.2 ms per extra bell
+  light 3 bells, stretch 0.25: median  +3.9 dB, worst  +0.2 dB, lost 0/36, first impact later by +0.3 ms = 0.2 ms per extra bell
+
+per chord (median over repeats, dB against alone):
+  light stretch 0.1   C4 -21.7   D#4 -25.8   F#4  +0.7
+  light stretch 0.18  C4  -2.0   D#4  -1.0   F#4  +4.5
+  light stretch 0.25  C4  +4.0   D#4  +2.2   F#4  +5.6
+  light stretch 0.1   C4 -38.3   E4 -54.9   A4 -67.3
+  light stretch 0.18  C4 -16.8   E4  -1.8   A4  -2.6
+  light stretch 0.25  C4  +1.1   E4  +4.8   A4  +2.9
+  light stretch 0.1   C4 -20.3   F4  -5.4
+  light stretch 0.18  C4  -1.3   F4  +0.0
+  light stretch 0.25  C4  +1.2   F4  +1.5
+  light stretch 0.1   D4 -40.2   F4 -37.0   A#4 -57.5
+  light stretch 0.18  D4  -1.2   F4  -0.8   A#4  +0.9
+  light stretch 0.25  D4  +2.9   F4  +2.5   A#4  +6.6
+  light stretch 0.1   D4  -5.8   B4 -17.7
+  light stretch 0.18  D4  -0.8   B4  +2.2
+  light stretch 0.25  D4  +2.3   B4  +6.0
+  light stretch 0.1   D#4 -32.6   F#4  -1.0   B4 -57.5
+  light stretch 0.18  D#4  -1.9   F#4  +3.2   B4  +3.2
+  light stretch 0.25  D#4  +2.7   F#4  +5.2   B4  +7.8
+  light stretch 0.1   D#4  -5.1   C5 -16.8
+  light stretch 0.18  D#4  +0.2   C5  +2.1
+  light stretch 0.25  D#4  +2.4   C5  +5.6
+  light stretch 0.1   E4 -44.6   G#4 -53.7   B4 -44.1
+  light stretch 0.18  E4  -2.5   G#4 -31.4   B4  +4.2
+  light stretch 0.25  E4  +3.9   G#4  +6.4   B4  +9.4
+  light stretch 0.1   F4  -4.6   G#4 -35.3
+  light stretch 0.18  F4  -0.2   G#4 -10.0
+  light stretch 0.25  F4  +1.1   G#4  +4.5
+  light stretch 0.1   F4 -32.3   A4 -65.7   C5 -58.9
+  light stretch 0.18  F4  -0.8   A4  -3.0   C5  +1.7
+  light stretch 0.25  F4  +2.5   A4  +3.6   C5  +8.0
+  light stretch 0.1   G#4 -40.5   C5 -14.1
+  light stretch 0.18  G#4  -0.4   C5  +2.2
+  light stretch 0.25  G#4  +8.2   C5  +5.9

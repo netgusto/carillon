@@ -377,6 +377,8 @@ def analyse_travel(rows):
     print('\nimpactUs rows for carillon.ino (bells not measured: median of the level):')
     for lv in LEVELS:
         vals = {b: med[(b, lv)] - base for b in range(13) if (b, lv) in med}
+        if not vals:
+            continue  # this recording has no strikes at that level
         fill = st.median(vals.values())
         print(f'  {lv}: {{ ' + ', '.join(f'{int(round(vals.get(b, fill) * 10)) * 100:5d}' for b in range(13)) + ' },')
 
