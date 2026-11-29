@@ -255,13 +255,13 @@ void playScore(const Score &score) {
 }
 
 // ---------------------------------------------------------------------
-// HELPER: Pick a random Score out of the 9, and return it
+// HELPER: Pick a random Score out of the 36, and return it
 // ---------------------------------------------------------------------
 Score pickRandomScore() {
 //  return casse_noisette();
-  // We'll pick a random integer from 0..8
+  // We'll pick a random integer from 0..35
   // Make sure randomSeed() is called in setup so it's truly random each boot.
-  int r = random(9);
+  int r = random(36);
   switch (r) {
     case 0: return silent_night();
     case 1: return casse_noisette();
@@ -272,6 +272,33 @@ Score pickRandomScore() {
     case 6: return rocking_around();
     case 7: return petit_papa_noel();
     case 8: return carol_of_the_bells();
+    case 9: return edwigs_theme();
+    case 10: return deck_the_halls();
+    case 11: return feliz_navidad();
+    case 12: return canon_de_noel();
+    case 13: return mon_beau_sapin();
+    case 14: return joy_to_the_world();
+    case 15: return let_it_snow();
+    case 16: return white_christmas();
+    case 17: return kling_glockchen();
+    case 18: return leise_rieselt();
+    case 19: return il_est_ne();
+    case 20: return les_anges();
+    case 21: return minuit_chretiens();
+    case 22: return entre_le_boeuf();
+    case 23: return alle_jahre_wieder();
+    case 24: return ihr_kinderlein_kommet();
+    case 25: return o_du_froehliche();
+    case 26: return morgen_kommt_der_weihnachtsmann();
+    case 27: return lasst_uns_froh();
+    case 28: return rudolph();
+    case 29: return jingle_bell_rock();
+    case 30: return santa_claus_is_coming();
+    case 31: return nutcracker_march();
+    case 32: return frosty_the_snowman();
+    case 33: return suesser_die_glocken();
+    case 34: return vois_sur_ton_chemin();
+    case 35: return nutcracker_reed_flutes();
     default: return somewhere_in_my_memory();
   }
 }
