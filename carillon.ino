@@ -1,10 +1,33 @@
 #include <Arduino.h>
 #include <vector>
 #include <algorithm>
+// For the web control in web.ino (Arduino appends the other .ino files after this one, so
+// their headers go here).
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <DNSServer.h>
+#include <Preferences.h>
+#include <esp_http_server.h>
+#include <esp_wifi.h>
+#include "webpage.h"
+
+// loop() times the strikes and must have core 1 to itself: WiFi, the web server and the WiFi
+// event handler run on core 0 (web.ino). The event handler is on core 1 by default.
+#if !defined(ARDUINO_RUNNING_CORE) || ARDUINO_RUNNING_CORE != 1 || !defined(ARDUINO_EVENT_RUNNING_CORE) || ARDUINO_EVENT_RUNNING_CORE != 0
+#error "Build with WiFi events on core 0: arduino-cli compile --fqbn esp32:esp32:esp32s3:EventsCore=0 . (Arduino IDE: Tools > Events Run On: Core 0). See README."
+#endif
 
 // Papa vous aime Cherie Martin Sylvestre Ulysse!
 
 struct Score;
+
+// A request from the web page to loop(), see section 6. Declared up here, before the first
+// function, because that is where Arduino puts the function prototypes it generates.
+enum CommandType : uint8_t { CMD_PLAY, CMD_STOP, CMD_NEXT, CMD_AUTO, CMD_INTERVAL, CMD_LEVEL, CMD_SCALE, CMD_BELL };
+struct Command {
+  CommandType type;
+  int32_t value;
+};
 
 // ---------------------------------------------------------------------
 // 1) NOTE ENUM & HELPERS
@@ -144,9 +167,9 @@ void sn2Low() { snLow(SN2_DATA, SN2_CLOCK, SN2_LATCH); }
 enum Level { LIGHT_LEVEL = 0, SOFT_LEVEL = 1, LOUD_LEVEL = 2 };
 const int LEVEL_COUNT = 3;
 
-// The level every tune starts at. A score changes it from any point with {Light, 0},
-// {Soft, 0} or {Loud, 0}.
-const Level defaultLevel = LIGHT_LEVEL;
+// The level every tune starts at: light unless changed on the web page (kept across power
+// cuts). A score changes it from any point with {Light, 0}, {Soft, 0} or {Loud, 0}.
+uint8_t defaultLevel = LIGHT_LEVEL;
 
 struct LevelCalibration {
   // Pulse for the bell struck alone, in microseconds.
@@ -365,7 +388,8 @@ void playScore(const Score &score) {
 }
 
 // ---------------------------------------------------------------------
-// HELPER: The playlist. To add a song: one more case below, and SCORE_COUNT + 1.
+// HELPER: The playlist. To add a song: one more case below, its title in SCORE_TITLES,
+// and SCORE_COUNT + 1.
 // ---------------------------------------------------------------------
 const int SCORE_COUNT = 36;
 
@@ -411,52 +435,366 @@ Score scoreByIndex(int r) {
   }
 }
 
+// Shown on the web page, in the same order as scoreByIndex().
+const char *const SCORE_TITLES[] = {
+  "Silent Night",
+  "Casse-Noisette : la Fée Dragée",
+  "Last Christmas",
+  "Somewhere in My Memory",
+  "Vive le vent",
+  "We Wish You a Merry Christmas",
+  "Rockin' Around the Christmas Tree",
+  "Petit Papa Noël",
+  "Carol of the Bells",
+  "Hedwig's Theme",
+  "Deck the Halls",
+  "Feliz Navidad",
+  "Canon de Noël",
+  "Mon beau sapin",
+  "Joy to the World",
+  "Let It Snow",
+  "White Christmas",
+  "Kling, Glöckchen",
+  "Leise rieselt der Schnee",
+  "Il est né le divin enfant",
+  "Les anges dans nos campagnes",
+  "Minuit, chrétiens",
+  "Entre le bœuf et l'âne gris",
+  "Alle Jahre wieder",
+  "Ihr Kinderlein, kommet",
+  "O du fröhliche",
+  "Morgen kommt der Weihnachtsmann",
+  "Lasst uns froh und munter sein",
+  "Rudolph the Red-Nosed Reindeer",
+  "Jingle Bell Rock",
+  "Santa Claus Is Coming to Town",
+  "Casse-Noisette : Marche",
+  "Frosty the Snowman",
+  "Süßer die Glocken nie klingen",
+  "Vois sur ton chemin",
+  "Casse-Noisette : Danse des mirlitons",
+};
+static_assert(sizeof(SCORE_TITLES) / sizeof(SCORE_TITLES[0]) == SCORE_COUNT, "one title per tune in SCORE_TITLES");
+
 // ---------------------------------------------------------------------
-// HELPER: Pick the next Score. The playlist is shuffled like a deck of cards:
-// every song plays once before any comes back, then the deck is shuffled again.
-// (The deck is not kept across power cuts: each boot starts a fresh shuffle.)
+// HELPER: Bell test, from the web page: a chromatic scale up and down, or one bell at a time,
+// to find a bell that does not ring. Neither counts as a tune played nor moves the schedule.
+// ---------------------------------------------------------------------
+const int TEST_SCALE = SCORE_COUNT;        // currentTune while the scale plays
+const unsigned long SCALE_STEP_MS = 500;   // one bell every half second
+uint32_t scaleDurationMs = 0;
+
+Score chromaticScale(uint8_t level) {
+  Score score;
+  score.eighth_note_duration_seconds = SCALE_STEP_MS / 1000.0;  // one unit per bell
+  std::vector<NoteDuration> voice;
+  voice.push_back({ level == LOUD_LEVEL ? Loud : level == SOFT_LEVEL ? Soft : Light, 0 });
+  for (int b = 0; b < 13; b++) {
+    voice.push_back({ (Note)b, 1.0 });  // C4 .. C5
+  }
+  for (int b = 11; b >= 0; b--) {
+    voice.push_back({ (Note)b, 1.0 });  // B4 .. C4
+  }
+  score.melody = { { voice } };
+  return score;
+}
+
+// Length of every tune in milliseconds, worked out once at start-up with the same code that plays them.
+uint32_t scoreDurationMs[SCORE_COUNT];
+
+void measureScoreDurations() {
+  for (int i = 0; i < SCORE_COUNT; i++) {
+    buildEventsFromScore(scoreByIndex(i));
+    unsigned long us = 0;
+    for (unsigned long m : measureLengthUs) {
+      us += m;
+    }
+    scoreDurationMs[i] = us / 1000;
+  }
+  buildEventsFromScore(chromaticScale(LIGHT_LEVEL));
+  unsigned long us = 0;
+  for (unsigned long m : measureLengthUs) {
+    us += m;
+  }
+  scaleDurationMs = us / 1000;
+  measureEvents.clear();
+  measureLengthUs.clear();
+}
+
+// ---------------------------------------------------------------------
+// HELPER: The next tune. The playlist is shuffled like a deck of cards: every song plays once
+// before any comes back, then the deck is shuffled again. A tune picked on the web page counts
+// as played in the current round. (The deck is not kept across power cuts: each boot starts a
+// fresh shuffle.)
 // ---------------------------------------------------------------------
 int playOrder[SCORE_COUNT];
-int playPosition = SCORE_COUNT;  // deck used up => shuffle before the first song
+int playPosition = 0;  // playOrder[playPosition] is the next tune
 int lastPlayedIndex = -1;
 
-int nextScoreIndex() {
-  if (playPosition >= SCORE_COUNT) {
-    for (int i = 0; i < SCORE_COUNT; i++) {
-      playOrder[i] = i;
-    }
-    // Fisher-Yates shuffle. randomSeed() is called in setup so it differs each boot.
-    for (int i = SCORE_COUNT - 1; i > 0; i--) {
-      int j = random(i + 1);
-      int tmp = playOrder[i];
-      playOrder[i] = playOrder[j];
-      playOrder[j] = tmp;
-    }
-    // Don't open the new deck with the song that closed the previous one
-    if (SCORE_COUNT > 1 && playOrder[0] == lastPlayedIndex) {
-      int j = 1 + random(SCORE_COUNT - 1);
-      int tmp = playOrder[0];
-      playOrder[0] = playOrder[j];
-      playOrder[j] = tmp;
-    }
-    playPosition = 0;
+void shuffleDeck() {
+  for (int i = 0; i < SCORE_COUNT; i++) {
+    playOrder[i] = i;
   }
-  lastPlayedIndex = playOrder[playPosition++];
-  return lastPlayedIndex;
+  // Fisher-Yates shuffle. randomSeed() is called in setup so it differs each boot.
+  for (int i = SCORE_COUNT - 1; i > 0; i--) {
+    int j = random(i + 1);
+    int tmp = playOrder[i];
+    playOrder[i] = playOrder[j];
+    playOrder[j] = tmp;
+  }
+  // Don't open the new deck with the song that closed the previous one
+  if (SCORE_COUNT > 1 && playOrder[0] == lastPlayedIndex) {
+    int j = 1 + random(SCORE_COUNT - 1);
+    int tmp = playOrder[0];
+    playOrder[0] = playOrder[j];
+    playOrder[j] = tmp;
+  }
+  playPosition = 0;
 }
 
-Score pickRandomScore() {
-//  return casse_noisette();
-  return scoreByIndex(nextScoreIndex());
+// Count a tune as played in this round. It leaves the tunes still to come, which keep their
+// order. When the round is over the next one is shuffled at once, so the next tune is always known.
+void markPlayed(int tune) {
+  for (int j = playPosition; j < SCORE_COUNT; j++) {
+    if (playOrder[j] == tune) {
+      for (int k = j; k > playPosition; k--) {
+        playOrder[k] = playOrder[k - 1];
+      }
+      playOrder[playPosition++] = tune;
+      break;
+    }
+  }
+  lastPlayedIndex = tune;
+  if (playPosition >= SCORE_COUNT) {
+    shuffleDeck();
+  }
 }
 
 // ---------------------------------------------------------------------
-// TIMING FOR RANDOM PLAYBACK
+// 6) SCHEDULE, SETTINGS AND THE LINK WITH THE WEB PAGE
 // ---------------------------------------------------------------------
-unsigned long nextSongMillis = 2000;  // Start first playback at 2s after boot
+// Settings changed on the web page, kept in the "carillon" namespace of the nvs partition.
+bool autoPlay = true;                                // play a tune every songIntervalMs
+unsigned long songIntervalMs = 5UL * 60UL * 1000UL;  // from the start of one tune to the start of the next
+const unsigned long MIN_INTERVAL_MS = 60UL * 1000UL;
+const unsigned long MAX_INTERVAL_MS = 60UL * 60UL * 1000UL;
 
-// (5 minutes in milliseconds)
-const unsigned long songInterval = 5UL * 60UL * 1000UL; 
+unsigned long nextSongMillis = 0;      // when the next automatic tune starts
+unsigned long scheduleFromMillis = 0;  // what the interval counts from: the last tune's start, or when auto play was turned on
+int currentTune = -1;                  // the tune playing, -1 when silent
+unsigned long tuneStartMillis = 0;
+unsigned long playedCount = 0;         // since start-up
+
+// How precisely the strikes are timed: the longest gap between two passes of loop() while a
+// solenoid was on (a pulse can end that much late) and the latest a strike started, for the
+// tune playing and for the last one that ended.
+unsigned long tuneMaxGapUs = 0, tuneMaxLateUs = 0;
+int lastTune = -1;
+unsigned long lastGapUs = 0, lastLateUs = 0;
+unsigned long worstGapUs = 0, worstLateUs = 0;  // over every tune since start-up
+bool skipNextGap = false;  // the pass that builds a tune is slow, but every solenoid is off during it
+
+Preferences prefs;
+bool settingsDirty = false;
+unsigned long settingsChangedMillis = 0;
+
+void loadSettings() {
+  prefs.begin("carillon", true);  // before the first save there is nothing to read: the defaults stay
+  autoPlay = prefs.getBool("auto", autoPlay);
+  songIntervalMs = prefs.getULong("interval", songIntervalMs);
+  defaultLevel = prefs.getUChar("level", defaultLevel);
+  prefs.end();
+  songIntervalMs = constrain(songIntervalMs, MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+  if (defaultLevel >= LEVEL_COUNT) {
+    defaultLevel = LIGHT_LEVEL;
+  }
+}
+
+// Writing to flash pauses both cores for a few milliseconds, which would lengthen a pulse:
+// loop() saves only between tunes, with every solenoid off.
+void saveSettings() {
+  prefs.begin("carillon", false);
+  prefs.putBool("auto", autoPlay);
+  prefs.putULong("interval", songIntervalMs);
+  prefs.putUChar("level", defaultLevel);
+  prefs.end();
+  settingsDirty = false;
+}
+
+// Requests from the web page (core 0) to loop() (core 1), which owns all the playback state.
+// (CommandType and Command are declared at the top of the file.)
+QueueHandle_t commandQueue = NULL;
+
+bool sendCommand(CommandType type, int32_t value) {
+  Command c = { type, value };
+  return commandQueue != NULL && xQueueSend(commandQueue, &c, 0) == pdTRUE;
+}
+
+// What the web page shows. loop() copies it here whenever something changes; both sides hold
+// statusMux while they read or write it.
+struct PlayerStatus {
+  int8_t tune;                // playing, -1 when silent
+  bool idle;                  // no tune playing and every solenoid off
+  bool autoPlay;
+  uint8_t level;              // defaultLevel
+  uint32_t intervalMs;
+  uint32_t tuneStartMs;       // millis() when the tune started
+  uint32_t tuneDurationMs;
+  uint32_t nextSongMs;        // millis() when the next automatic tune starts
+  uint8_t deck[SCORE_COUNT];  // this round of the shuffle; deck[deckPos] is the next tune
+  uint8_t deckPos;
+  uint32_t playedCount;
+  int8_t lastTune;            // the last tune that ended, and how precisely it was timed
+  uint32_t lastGapUs, lastLateUs;
+};
+PlayerStatus sharedStatus;
+portMUX_TYPE statusMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Set by the network task (web.ino) between tunes, while it does something that may read or
+// write flash (which pauses both cores): no tune starts until it is cleared.
+volatile bool holdPlayback = false;
+
+bool anyCoilOn() {
+  for (int i = 0; i < 13; i++) {
+    if (notesOn[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void publishStatus() {
+  PlayerStatus s;
+  s.tune = currentTune;
+  s.idle = !playing && !anyCoilOn();
+  s.autoPlay = autoPlay;
+  s.level = defaultLevel;
+  s.intervalMs = songIntervalMs;
+  s.tuneStartMs = tuneStartMillis;
+  s.tuneDurationMs = currentTune == TEST_SCALE ? scaleDurationMs : currentTune >= 0 ? scoreDurationMs[currentTune] : 0;
+  s.nextSongMs = nextSongMillis;
+  for (int i = 0; i < SCORE_COUNT; i++) {
+    s.deck[i] = playOrder[i];
+  }
+  s.deckPos = playPosition;
+  s.playedCount = playedCount;
+  s.lastTune = lastTune;
+  s.lastGapUs = lastGapUs;
+  s.lastLateUs = lastLateUs;
+  portENTER_CRITICAL(&statusMux);
+  sharedStatus = s;
+  portEXIT_CRITICAL(&statusMux);
+}
+
+// Start a tune now. The next automatic one follows songIntervalMs after this start.
+void playTune(int tune) {
+  if (tune < 0 || tune >= SCORE_COUNT) {
+    return;
+  }
+  markPlayed(tune);
+  playScore(scoreByIndex(tune));
+  currentTune = playing ? tune : -1;
+  tuneStartMillis = millis();
+  scheduleFromMillis = tuneStartMillis;
+  nextSongMillis = scheduleFromMillis + songIntervalMs;
+  tuneMaxGapUs = 0;
+  tuneMaxLateUs = 0;
+  skipNextGap = true;
+  playedCount++;
+  publishStatus();
+}
+
+// Bell test: the chromatic scale, at the given level.
+void playScale(uint8_t level) {
+  if (level >= LEVEL_COUNT) {
+    return;
+  }
+  playScore(chromaticScale(level));
+  currentTune = playing ? TEST_SCALE : -1;
+  tuneStartMillis = millis();
+  tuneMaxGapUs = 0;
+  tuneMaxLateUs = 0;
+  skipNextGap = true;
+  publishStatus();
+}
+
+// Bell test: one bell, struck by loop() in its next pass (like the strikes of a tune, so its
+// pulse is timed the same way). Ignored while a tune plays.
+int pendingBell = -1;
+uint8_t pendingBellLevel = LIGHT_LEVEL;
+
+// The tune is over or stopped. A pulse already started finishes by itself.
+void endTune() {
+  playing = false;
+  if (currentTune >= 0) {
+    lastTune = currentTune;
+    lastGapUs = tuneMaxGapUs;
+    lastLateUs = tuneMaxLateUs;
+    worstGapUs = max(worstGapUs, tuneMaxGapUs);
+    worstLateUs = max(worstLateUs, tuneMaxLateUs);
+  }
+  currentTune = -1;
+  publishStatus();
+}
+
+void handleCommand(const Command &c) {
+  unsigned long now = millis();
+  switch (c.type) {
+    case CMD_PLAY:
+      if (!holdPlayback) {
+        playTune(c.value);
+      }
+      break;
+    case CMD_STOP:
+      if (playing) {
+        endTune();
+      }
+      break;
+    case CMD_NEXT:
+      if (!holdPlayback) {
+        playTune(playOrder[playPosition]);
+      }
+      break;
+    case CMD_AUTO:
+      if (c.value && !autoPlay && !playing) {
+        scheduleFromMillis = now;  // the first tune comes one interval after turning it on
+      }
+      autoPlay = c.value != 0;
+      settingsDirty = true;
+      break;
+    case CMD_INTERVAL:
+      songIntervalMs = constrain((unsigned long)c.value * 1000UL, MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+      settingsDirty = true;
+      break;
+    case CMD_LEVEL:
+      if (c.value >= 0 && c.value < LEVEL_COUNT) {
+        defaultLevel = c.value;  // from the next tune on
+        settingsDirty = true;
+      }
+      break;
+    case CMD_SCALE:
+      if (!holdPlayback) {
+        playScale(c.value);
+      }
+      break;
+    case CMD_BELL:  // value = bell + 16 * level
+      if (!playing && !holdPlayback && c.value % 16 < 13 && c.value / 16 < LEVEL_COUNT) {
+        pendingBell = c.value % 16;
+        pendingBellLevel = c.value / 16;
+      }
+      break;
+  }
+  if (c.type == CMD_AUTO || c.type == CMD_INTERVAL) {
+    nextSongMillis = scheduleFromMillis + songIntervalMs;
+    if ((long)(nextSongMillis - now) < 0) {
+      nextSongMillis = now;  // a shorter interval that has already gone by: the next tune is due now
+    }
+  }
+  if (settingsDirty) {
+    settingsChangedMillis = now;
+  }
+  publishStatus();
+}
 
 // ---------------------------------------------------------------------
 // 7) SETUP
@@ -477,38 +815,56 @@ void setup() {
   sn1Low();
   sn2Low();
 
+  loadSettings();
+  measureScoreDurations();
+  shuffleDeck();
+  commandQueue = xQueueCreate(16, sizeof(Command));
+  playing = false;
+  publishStatus();
+
+  // WiFi and the web page, on core 0 (web.ino). Returns once WiFi has started: starting it
+  // reads and writes flash, so it is done before the first tune.
+  startNetwork();
+
   // Watchdog: if loop() ever stops running (for about 5 seconds), the board resets
   // and the lines above release every solenoid. Without it a hang during a pulse
   // would leave a coil energised until the power is cut.
   enableLoopWDT();
 
-  // We're not starting to play immediately; we wait for nextSongMillis
-  playing = false;
+  // The first tune 2 s after start-up, if auto play is on
+  scheduleFromMillis = millis();
+  nextSongMillis = scheduleFromMillis + 2000;
+  publishStatus();
 
 //  Serial.begin(115200);
-
-  // Wait for Serial to initialize (especially important on some boards)
-//  while (!Serial) { }
 }
 
 // ---------------------------------------------------------------------
 // 8) MAIN LOOP
 // ---------------------------------------------------------------------
+unsigned long lastPassUs = 0;
+bool coilsOnLastPass = false;
+
 void loop() {
+  // Requests from the web page
+  Command command;
+  while (xQueueReceive(commandQueue, &command, 0) == pdTRUE) {
+    handleCommand(command);
+  }
+
   unsigned long nowMs = millis();
 
-  // If we're not currently playing and it's time for the next song
-  // (compared as a difference so it keeps working when millis() wraps after 49 days):
-  if (!playing && (long)(nowMs - nextSongMillis) >= 0) {
-    // Pick the next score of the shuffled playlist and play it
-    Score rnd = pickRandomScore();
-    playScore(rnd);
-
-    // Schedule the next song 5 minutes from now
-    nextSongMillis = nowMs + songInterval;
+  // Time for the next tune of the shuffled playlist (compared as a difference so it keeps
+  // working when millis() wraps after 49 days)
+  if (autoPlay && !playing && !holdPlayback && (long)(nowMs - nextSongMillis) >= 0) {
+    playTune(playOrder[playPosition]);
   }
 
   unsigned long nowUs = micros();
+  if (coilsOnLastPass && !skipNextGap && nowUs - lastPassUs > tuneMaxGapUs) {
+    tuneMaxGapUs = nowUs - lastPassUs;
+  }
+  skipNextGap = false;
 
   // End the pulses that are done. This runs on every pass, playing or not,
   // so a solenoid is never left energised.
@@ -521,6 +877,9 @@ void loop() {
 
     while (currentEventIndex < (int)events.size() && inMeasureUs >= events[currentEventIndex].time_us) {
       Event &e = events[currentEventIndex];
+      if (inMeasureUs - e.time_us > tuneMaxLateUs) {
+        tuneMaxLateUs = inMeasureUs - e.time_us;
+      }
       if (strikeNote(e.bell, e.level, nowUs)) {
         outputsChanged = true;
       }
@@ -533,14 +892,32 @@ void loop() {
       currentMeasure++;
       currentEventIndex = 0;
       if (currentMeasure >= (int)measureEvents.size()) {
-        playing = false;
-        Serial.println("All measures played for this score. Waiting for next interval...");
+        endTune();
       }
     }
+  }
+
+  // A bell struck from the bell test
+  if (pendingBell >= 0) {
+    if (!playing && strikeNote(pendingBell, pendingBellLevel, nowUs)) {
+      outputsChanged = true;
+    }
+    pendingBell = -1;
   }
 
   // One update of the shift registers per pass, with every change of this pass in it
   if (outputsChanged) {
     updateSolenoids();
+  }
+
+  bool coilsOn = anyCoilOn();
+  if ((!playing && !coilsOn) != sharedStatus.idle) {
+    publishStatus();  // the network task waits for this before writing to flash
+  }
+  coilsOnLastPass = coilsOn;
+  lastPassUs = nowUs;
+
+  if (settingsDirty && !playing && !coilsOn && nowMs - settingsChangedMillis > 2000) {
+    saveSettings();
   }
 }

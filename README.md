@@ -1,6 +1,6 @@
 # Carillon
 
-Thirteen tuned hand bells, each struck by its own solenoid. An ESP32-S3 plays one Christmas tune every five minutes from a playlist of 36.
+Thirteen tuned hand bells, each struck by its own solenoid. An ESP32-S3 plays one Christmas tune every five minutes from a playlist of 36, and serves a web page on the home WiFi to see what is playing and control it.
 
 The tunes can be listened to without the machine using the preview in [carillon-rust](https://github.com/netgusto/carillon-rust), which renders the same scores to a WAV file.
 
@@ -37,18 +37,51 @@ These were never written down. Fill them in from the machine:
 The folder must be called `carillon`, to match `carillon.ino`.
 
 ```sh
-arduino-cli compile --fqbn esp32:esp32:esp32s3 .
-arduino-cli upload  --fqbn esp32:esp32:esp32s3 -p <port> .
+arduino-cli compile --fqbn esp32:esp32:esp32s3:EventsCore=0 .
+arduino-cli upload  --fqbn esp32:esp32:esp32s3:EventsCore=0 -p <port> .
 ```
 
-Checked with version 2.0.17 of the `esp32:esp32` core.
+`EventsCore=0` (Arduino IDE: Tools > Events Run On: Core 0) moves the WiFi event handler off the core that times the strikes; the sketch refuses to compile without it. Checked with version 2.0.17 of the `esp32:esp32` core.
+
+With two boards around, upload by the board's serial number rather than `/dev/ttyACM0`, for example `-p /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_24:EC:4A:00:92:A8-if00` (the carillon's board, its MAC address).
 
 ## How it plays
 
-- **Playlist.** The 36 tunes are shuffled like a deck of cards: each plays once before any comes back, then the deck is shuffled again. A power cut starts a fresh shuffle.
-- **Interval.** `songInterval` in `carillon.ino`, five minutes from the start of one tune to the start of the next.
+- **Playlist.** The 36 tunes are shuffled like a deck of cards: each plays once before any comes back, then the deck is shuffled again. A tune played from the web page counts as played in the round. A power cut starts a fresh shuffle.
+- **Interval.** Five minutes from the start of one tune to the start of the next, changed on the web page (1 to 60 minutes). A tune started from the page restarts the count.
 - **Strike.** A note is a short pulse on its solenoid (7 to 14 ms, depending on the bell and the level). The pulse ends by itself; the note length in the score only sets when the next note starts. Each pulse starts a few milliseconds after its note time, earlier for the bells whose striker takes longer to land, so that every strike lands exactly on the beat.
 - **Watchdog.** If `loop()` stops running for about five seconds the board resets, and `setup()` releases every solenoid.
+
+## Web control
+
+On the home WiFi the carillon answers at **http://carillon.local/** (or its address on the network). The page shows the tune playing with its progress, the next tune and when it starts, and the playlist with what has been played in the current round. Tap a tune to play it now. It also has Stop, Next tune, auto play on or off, the interval and the volume level (light, soft or loud, from the next tune on). Those three settings are kept across power cuts.
+
+The **Bell test** card helps find a bell that does not ring: tap one of the 13 bells (C4 to C5, numbered 1 to 13) to strike it once with its calibrated pulse, or play the chromatic scale, up and down at half a second per bell, which lights each bell on the page as it is struck. It has its own light, soft or loud choice, and neither counts as a tune played nor moves the schedule.
+
+The page talks to a small JSON API, handy for scripts:
+
+| Request | Does |
+|---|---|
+| `GET /api/state` | What is playing, elapsed and total time, the next tune and when, the shuffle, the settings, WiFi, and the strike timing figures below |
+| `GET /api/tunes` | Titles and lengths, in playlist order |
+| `POST /api/play?tune=N` | Play tune N now (0 to 35) |
+| `POST /api/stop`, `POST /api/next` | Stop the tune; play the next tune of the shuffle now |
+| `POST /api/settings?auto=0\|1&interval=SECONDS&level=0\|1\|2` | Change any of the settings |
+| `POST /api/test/scale?level=0\|1\|2` | Bell test: the chromatic scale (stop it with `/api/stop`) |
+| `POST /api/test/bell?bell=0..12&level=0\|1\|2` | Bell test: strike one bell, when no tune is playing |
+
+### WiFi setup
+
+The board joins the network saved in its flash and rejoins it by itself after a power cut or a router restart. When it has no network saved, or cannot reach its network for two minutes, it also opens an open WiFi network called **Carillon**. Join it with a phone and open http://192.168.4.1/ (phones usually offer the page by themselves): choose the network, type its password and tap Join. The board saves the network once it has joined it, and closes the Carillon network three minutes later. Its tunes keep playing meanwhile.
+
+### Timing is not disturbed by the network
+
+The strikes are timed in software, in `loop()`, and a light strike is only about 0.25 ms of pulse above silence, so the network must never delay `loop()` while a solenoid is on:
+
+- `loop()` has core 1 to itself. WiFi is started from a task on core 0 (so its interrupt is on core 0), the web server, mDNS and DNS servers run on core 0, and the build puts the WiFi event handler on core 0 (`EventsCore=0`).
+- The web page and `loop()` share nothing but a command queue and a status snapshot copied under a spinlock.
+- Reading or writing flash pauses both cores. Starting WiFi happens in `setup()`, before the first tune. Saving settings, saving a WiFi network and opening or closing the Carillon network wait for a gap between tunes, and hold the next tune back while they run.
+- The firmware checks itself: for every tune it records the longest pause of `loop()` while a solenoid was on (the most any pulse can have run long) and the latest a strike started. The page footer shows the last tune's figure; `/api/state` has both, and the worst since start-up. Measured on 2026-11-29 on Carol of the Bells and Silent Night: the longest pause was 62 to 117 µs with no web traffic and 113 to 122 µs with 8 clients sending about 60 requests a second; strikes started at most 16 µs late. A calibration step is 250 µs.
 
 ## Volume levels and calibration
 
@@ -88,5 +121,5 @@ To change the volume inside a tune, put `{Light, 0}`, `{Soft, 0}` or `{Loud, 0}`
 To add a tune:
 
 1. Write its function in `scores.ino`.
-2. Add a `case` to `scoreByIndex()` in `carillon.ino` and add one to `SCORE_COUNT`.
+2. Add a `case` to `scoreByIndex()` in `carillon.ino`, its title to `SCORE_TITLES` (shown on the web page) and one to `SCORE_COUNT`.
 3. Add the same score to carillon-rust to hear it before flashing.
