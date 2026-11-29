@@ -286,7 +286,7 @@ void playScore(const Score &score) {
     currentMeasure = 0;
     currentEventIndex = 0;
     playing = true;
-    Serial.println("Starting playback of new random score.");
+    Serial.println("Starting playback of the next score.");
   } else {
     playing = false;
     Serial.println("No measures found in the chosen score. Nothing to play.");
@@ -294,13 +294,11 @@ void playScore(const Score &score) {
 }
 
 // ---------------------------------------------------------------------
-// HELPER: Pick a random Score out of the 36, and return it
+// HELPER: The playlist. To add a song: one more case below, and SCORE_COUNT + 1.
 // ---------------------------------------------------------------------
-Score pickRandomScore() {
-//  return casse_noisette();
-  // We'll pick a random integer from 0..35
-  // Make sure randomSeed() is called in setup so it's truly random each boot.
-  int r = random(36);
+const int SCORE_COUNT = 36;
+
+Score scoreByIndex(int r) {
   switch (r) {
     case 0: return silent_night();
     case 1: return casse_noisette();
@@ -343,6 +341,45 @@ Score pickRandomScore() {
 }
 
 // ---------------------------------------------------------------------
+// HELPER: Pick the next Score. The playlist is shuffled like a deck of cards:
+// every song plays once before any comes back, then the deck is shuffled again.
+// (The deck is not kept across power cuts: each boot starts a fresh shuffle.)
+// ---------------------------------------------------------------------
+int playOrder[SCORE_COUNT];
+int playPosition = SCORE_COUNT;  // deck used up => shuffle before the first song
+int lastPlayedIndex = -1;
+
+int nextScoreIndex() {
+  if (playPosition >= SCORE_COUNT) {
+    for (int i = 0; i < SCORE_COUNT; i++) {
+      playOrder[i] = i;
+    }
+    // Fisher-Yates shuffle. randomSeed() is called in setup so it differs each boot.
+    for (int i = SCORE_COUNT - 1; i > 0; i--) {
+      int j = random(i + 1);
+      int tmp = playOrder[i];
+      playOrder[i] = playOrder[j];
+      playOrder[j] = tmp;
+    }
+    // Don't open the new deck with the song that closed the previous one
+    if (SCORE_COUNT > 1 && playOrder[0] == lastPlayedIndex) {
+      int j = 1 + random(SCORE_COUNT - 1);
+      int tmp = playOrder[0];
+      playOrder[0] = playOrder[j];
+      playOrder[j] = tmp;
+    }
+    playPosition = 0;
+  }
+  lastPlayedIndex = playOrder[playPosition++];
+  return lastPlayedIndex;
+}
+
+Score pickRandomScore() {
+//  return casse_noisette();
+  return scoreByIndex(nextScoreIndex());
+}
+
+// ---------------------------------------------------------------------
 // TIMING FOR RANDOM PLAYBACK
 // ---------------------------------------------------------------------
 unsigned long nextSongMillis = 2000;  // Start first playback at 2s after boot
@@ -369,6 +406,11 @@ void setup() {
   sn1Low();
   sn2Low();
 
+  // Watchdog: if loop() ever stops running (for about 5 seconds), the board resets
+  // and the lines above release every solenoid. Without it a hang during a pulse
+  // would leave a coil energised until the power is cut.
+  enableLoopWDT();
+
   // We're not starting to play immediately; we wait for nextSongMillis
   playing = false;
 
@@ -387,11 +429,11 @@ void loop() {
   // If we're not currently playing and it's time for the next song
   // (compared as a difference so it keeps working when millis() wraps after 49 days):
   if (!playing && (long)(nowMs - nextSongMillis) >= 0) {
-    // Pick a random score and play it
+    // Pick the next score of the shuffled playlist and play it
     Score rnd = pickRandomScore();
     playScore(rnd);
 
-    // Schedule the next random song 5 minutes from now
+    // Schedule the next song 5 minutes from now
     nextSongMillis = nowMs + songInterval;
   }
 
