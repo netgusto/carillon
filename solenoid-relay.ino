@@ -148,9 +148,63 @@ const int pulseDelta[13] = {
      0    // C5
 };
 
+// Solenoids that are energised together share the supply and each pulls more weakly,
+// so each needs a longer pulse: +30% per extra solenoid that is on at the same time.
+const double concurrencyExtra = 0.3;
+
 double concurrencyFactor(int concurrencyCount) {
   // concurrency=1 => factor=1.0, concurrency=2 => ~1.3, concurrency=3 => ~1.6, etc.
-  return 1.0 + 0.3 * (concurrencyCount - 1);
+  return 1.0 + concurrencyExtra * (concurrencyCount - 1);
+}
+
+// Pulse still owed to each energised solenoid, in microseconds of driving alone.
+double pulseRemainingUs[13] = { 0 };
+unsigned long lastPulseServiceUs = 0;
+
+// Energise a solenoid for its calibrated pulse. Returns true if the outputs changed.
+bool strikeNote(int noteIdx) {
+  if (notesOn[noteIdx]) {
+    return false;  // this bell is already being struck (same note in two voices)
+  }
+  long pulseUs = basePulseMicrosec + pulseDelta[noteIdx];
+  if (pulseUs < 0) {
+    pulseUs = 0;
+  }
+  pulseRemainingUs[noteIdx] = (double)pulseUs;
+  notesOn[noteIdx] = true;
+  return true;
+}
+
+// Spend the time elapsed since the previous call and switch off the solenoids whose pulse is done.
+// While several are on together, time counts for less (divided by concurrencyFactor), so every
+// one of them is stretched, and only for as long as they really overlap.
+// Called on every pass of loop(), playing or not. Returns true if the outputs changed.
+bool servicePulses(unsigned long nowUs) {
+  unsigned long elapsedUs = nowUs - lastPulseServiceUs;
+  lastPulseServiceUs = nowUs;
+
+  int onCount = 0;
+  for (int i = 0; i < 13; i++) {
+    if (notesOn[i]) {
+      onCount++;
+    }
+  }
+  if (onCount == 0) {
+    return false;
+  }
+
+  double spentUs = (double)elapsedUs / concurrencyFactor(onCount);
+  bool changed = false;
+  for (int i = 0; i < 13; i++) {
+    if (notesOn[i]) {
+      pulseRemainingUs[i] -= spentUs;
+      if (pulseRemainingUs[i] <= 0) {
+        notesOn[i] = false;
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 
 // ---------------------------------------------------------------------
@@ -159,7 +213,7 @@ double concurrencyFactor(int concurrencyCount) {
 void buildEventsFromScore(const Score &sn) {
   measureEvents.clear();  // Clear any previous events
 
-  // For each measure => build ON/OFF events
+  // For each measure => build the strike events (pulses are ended by servicePulses)
   for (size_t measureIndex = 0; measureIndex < sn.melody.size(); measureIndex++) {
     auto &measure = sn.melody[measureIndex];
     std::vector<Event> events;
@@ -173,16 +227,10 @@ void buildEventsFromScore(const Score &sn) {
         double durationSecs = nd.duration * sn.eighth_note_duration_seconds;
         unsigned long noteDurationUs = (unsigned long)(durationSecs * 1e6);
 
-        // If not Rest => schedule ON & OFF
+        // If not Rest => schedule the strike
         if (nd.note != Rest) {
           int idx = noteToNoteIndex(nd.note);
           if (idx >= 0 && idx < 13) {
-            long adjustedPulse = basePulseMicrosec + pulseDelta[idx];
-            if (adjustedPulse < 0) {
-              adjustedPulse = 0;
-            }
-            unsigned long offDelayUs = (unsigned long)adjustedPulse;
-
             // ON event
             Event onEv;
             onEv.time_us          = currentTimeUs;
@@ -192,16 +240,6 @@ void buildEventsFromScore(const Score &sn) {
             onEv.measureIndex     = measureIndex;
             onEv.voiceIndex       = voiceIndex;
             events.push_back(onEv);
-
-            // OFF event
-            Event offEv;
-            offEv.time_us          = currentTimeUs + offDelayUs;
-            offEv.turnOn           = false;
-            offEv.note             = nd.note;
-            offEv.duration_seconds = durationSecs;
-            offEv.measureIndex     = measureIndex;
-            offEv.voiceIndex       = voiceIndex;
-            events.push_back(offEv);
           }
         }
 
@@ -219,8 +257,8 @@ void buildEventsFromScore(const Score &sn) {
       }
     }
 
-    // Sort events by time
-    std::sort(events.begin(), events.end(), [](const Event &a, const Event &b) {
+    // Sort events by time (stable: simultaneous events keep their voice order)
+    std::stable_sort(events.begin(), events.end(), [](const Event &a, const Event &b) {
       return a.time_us < b.time_us;
     });
 
@@ -235,6 +273,7 @@ void playScore(const Score &score) {
   // Turn off any currently playing notes
   for (int i = 0; i < 13; i++) {
     notesOn[i] = false;
+    pulseRemainingUs[i] = 0;
   }
   updateSolenoids();
 
@@ -345,15 +384,22 @@ void setup() {
 void loop() {
   unsigned long nowMs = millis();
 
-  // If we're not currently playing and it's time for the next song:
-  if (!playing && (nowMs >= nextSongMillis)) {
+  // If we're not currently playing and it's time for the next song
+  // (compared as a difference so it keeps working when millis() wraps after 49 days):
+  if (!playing && (long)(nowMs - nextSongMillis) >= 0) {
     // Pick a random score and play it
     Score rnd = pickRandomScore();
     playScore(rnd);
 
-    // Schedule the next random song 15 minutes from now
+    // Schedule the next random song 5 minutes from now
     nextSongMillis = nowMs + songInterval;
   }
+
+  unsigned long nowUs = micros();
+
+  // End the pulses that are done. This runs on every pass, playing or not,
+  // so a solenoid is never left energised.
+  bool outputsChanged = servicePulses(nowUs);
 
   // If we are playing, run the event logic:
   if (playing) {
@@ -361,70 +407,44 @@ void loop() {
       // All measures are done
       playing = false;
       Serial.println("All measures played for this score. Waiting for next interval...");
-      sn1Low();
-      sn2Low();
-      return;
-    }
+    } else {
+      auto &events = measureEvents[currentMeasure];
 
-    auto &events = measureEvents[currentMeasure];
-    unsigned long nowUs = micros();
+      // Process due events
+      while (currentEventIndex < (int)events.size() &&
+             (nowUs - measureStartTime_us) >= events[currentEventIndex].time_us) {
 
-    // Process due events
-    while (currentEventIndex < (int)events.size() &&
-           (nowUs - measureStartTime_us) >= events[currentEventIndex].time_us) {
-
-      Event &e = events[currentEventIndex];
-      if (e.note != Rest) {
-        int noteIdx = noteToNoteIndex(e.note);
-        if (noteIdx >= 0 && noteIdx < 13) {
-          if (e.turnOn) {
-            // Concurrency-based extension
-            int alreadyOn = 0;
-            for (int i = 0; i < 13; i++) {
-              if (notesOn[i]) {
-                alreadyOn++;
-              }
+        Event &e = events[currentEventIndex];
+        if (e.turnOn && e.note != Rest) {
+          int noteIdx = noteToNoteIndex(e.note);
+          if (noteIdx >= 0 && noteIdx < 13) {
+            if (strikeNote(noteIdx)) {
+              outputsChanged = true;
             }
-            int concurrency = alreadyOn + 1;
-
-            // Shift OFF event for this note
-            for (int j = currentEventIndex + 1; j < (int)events.size(); j++) {
-              if (!events[j].turnOn && (events[j].note == e.note)) {
-                unsigned long onTimeUs  = e.time_us;
-                unsigned long offTimeUs = events[j].time_us;
-                unsigned long lengthUs  = offTimeUs - onTimeUs;
-
-                double factor          = concurrencyFactor(concurrency);
-                unsigned long newLenUs = (unsigned long)(lengthUs * factor);
-
-                events[j].time_us      = onTimeUs + newLenUs;
-                break;
-              }
-            }
-            // Turn this note ON
-            notesOn[noteIdx] = true;
-          } else {
-            // Turn the note OFF
-            notesOn[noteIdx] = false;
           }
-          // Update shift registers
-          updateSolenoids();
+        }
+
+        currentEventIndex++;
+      }
+
+      // If measure is done, move on
+      if (currentEventIndex >= (int)events.size()) {
+        // The next measure starts exactly where this one ends, so no lateness accumulates
+        if (!events.empty()) {
+          measureStartTime_us += events.back().time_us;
+        }
+        currentMeasure++;
+        currentEventIndex = 0;
+        if (currentMeasure >= (int)measureEvents.size()) {
+          playing = false;
+          Serial.println("All measures played for this score. Waiting for next interval...");
         }
       }
-
-      currentEventIndex++;
     }
+  }
 
-    // If measure is done, move on
-    if (currentEventIndex >= (int)events.size()) {
-      currentMeasure++;
-      if (currentMeasure < (int)measureEvents.size()) {
-        measureStartTime_us = micros();
-        currentEventIndex = 0;
-      } else {
-        playing = false;
-        Serial.println("All measures played for this score. Waiting for next interval...");
-      }
-    }
+  // One update of the shift registers per pass, with every change of this pass in it
+  if (outputsChanged) {
+    updateSolenoids();
   }
 }
