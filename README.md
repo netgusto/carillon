@@ -9,10 +9,10 @@ The tunes can be listened to without the machine using the preview in [carillon-
 | Part | What is known |
 |---|---|
 | Bells | Fuzeau ref. 70610, 13 tuned bells, chromatic from C4 to C5 as named in the code. They sound two octaves higher than their names. |
-| Strikers | 13 small push-pull solenoids, one per bell. |
-| Controller | ESP32-S3. |
+| Strikers | 13 Heschen HS-0530B push-pull solenoids, one per bell: 12 V, 5 N, 10 mm stroke. Sellers list them at 1.7 A, so about 7 Ω and 20 W per coil while it is on (not measured). |
+| Controller | ESP32-S3 (chip revision 0.2), 16 MB flash, no PSRAM, programmed through its own USB port (shows up as `/dev/ttyACM0` on Linux). |
 | Outputs | Two 8-bit shift registers, written with `shiftOut` (most significant bit first) and then latched. |
-| Power | A USB power bank in the 2024 setup. |
+| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). A USB power bank fed the 2024 setup. |
 
 Wiring, as the firmware expects it:
 
@@ -27,9 +27,8 @@ A high output energises the solenoid.
 
 These were never written down. Fill them in from the machine:
 
-- Supply voltage at the solenoids, and whether anything sits between the power bank and the drivers (boost converter, USB-PD trigger).
-- Solenoid model and rated voltage (printed on the coil).
-- Driver between the shift registers and the solenoids. An early prototype schematic used DRV8833 boards, which are rated for 10.8 V at most.
+- What provides the 12 V (power bank with a USB-PD trigger, boost converter, mains adapter) and how much current it can give. Three bells struck together draw about 5 A at 12 V.
+- Driver between the shift registers and the solenoids. An early prototype schematic used DRV8833 boards, which are rated for 10.8 V and 1.5 A per output at most: below what these solenoids want on both counts.
 - Shift register part number and its supply voltage. The prototype used the 74HC595.
 - Exact ESP32-S3 board.
 
@@ -48,20 +47,21 @@ Checked with version 2.0.17 of the `esp32:esp32` core.
 
 - **Playlist.** The 36 tunes are shuffled like a deck of cards: each plays once before any comes back, then the deck is shuffled again. A power cut starts a fresh shuffle.
 - **Interval.** `songInterval` in `carillon.ino`, five minutes from the start of one tune to the start of the next.
-- **Strike.** A note is a short pulse on its solenoid. The pulse ends by itself; the note length in the score only sets when the next note starts.
+- **Strike.** A note is a short pulse on its solenoid (7 to 14 ms, depending on the bell and the level). The pulse ends by itself; the note length in the score only sets when the next note starts. Each pulse starts a few milliseconds after its note time, earlier for the bells whose striker takes longer to land, so that every strike lands exactly on the beat.
 - **Watchdog.** If `loop()` stops running for about five seconds the board resets, and `setup()` releases every solenoid.
 
-## Tuning the strikes
+## Volume levels and calibration
 
-All in `carillon.ino`:
+The machine has three volume levels: **light** (the lightest strike that rings every time), **soft** (a gentle strike with a fuller note, a few dB above light) and **loud** (the loudest strike that still rings cleanly, about 3 to 8 dB above soft). Each has its own calibration in `carillon.ino`, section 5, measured per bell on 2026-11-29 **on the 12 V supply**:
 
-| Constant | Meaning |
-|---|---|
-| `basePulseMicrosec` | Pulse length for one solenoid struck alone (7900 µs). |
-| `pulseDelta[13]` | Correction per bell, added to the base. Lengthen for a bell that is too quiet or misses, shorten for one that is choked or strikes twice. |
-| `concurrencyExtra` | How much longer a pulse lasts while other solenoids are on at the same time (0.3 = 30% per extra solenoid). Solenoids that share the supply pull more weakly. Raise it if chords drop notes, lower it if chords strike too hard. |
+- the pulse length of every bell;
+- every bell's travel time, so that each strike lands on its beat and the bells of a chord land together instead of as two close hits;
+- how much longer, and how much earlier, pulses must be when several solenoids are on at once (they share the supply and pull more weakly);
+- a cap on the pulse length, past which the striker would only press on the bell and dull it.
 
-Carol of the Bells has the most simultaneous strikes and is the best test for `concurrencyExtra`.
+`defaultLevel` sets the level every tune starts at (light). A score can switch level anywhere, see below.
+
+[CALIBRATION.md](CALIBRATION.md) explains what the values mean, how they were measured and how to measure them again with `calibration/calibrate.py` and the strike-test firmware in `calibration/striketest/`. Recalibrate if the supply, a solenoid, a striker or a bell changes.
 
 ## Scores
 
@@ -78,6 +78,12 @@ score.melody = {
 ```
 
 Notes are `C4` to `C5` with `S` for sharp (`CS4`, `FS4`), plus `Rest`. A4 is written `_A4` because `A4` is a pin name in Arduino. Each tune's header comment says which key it is in and what was done with notes that fall outside the thirteen bells.
+
+To change the volume inside a tune, put `{Light, 0}`, `{Soft, 0}` or `{Loud, 0}` in any voice: every strike from that moment on, in all voices, uses that level, until the next marker. The level carries over to the following measures. A tune without markers plays at `defaultLevel`.
+
+```cpp
+{ {Loud, 0}, {C5, 2.0}, {G4, 2.0}, {Light, 0}, {E4, 4.0} }   // C5 and G4 loud, E4 light
+```
 
 To add a tune:
 
