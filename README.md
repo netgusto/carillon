@@ -9,10 +9,11 @@ The tunes can be listened to without the machine using the preview in [carillon-
 | Part | What is known |
 |---|---|
 | Bells | Fuzeau ref. 70610, 13 tuned bells, chromatic from C4 to C5 as named in the code. They sound two octaves higher than their names. |
-| Strikers | 13 Heschen HS-0530B push-pull solenoids, one per bell: 12 V, 5 N, 10 mm stroke. Sellers list them at 1.7 A, so about 7 Ω and 20 W per coil while it is on (not measured). |
+| Strikers | 13 Heschen HS-0530B push-pull solenoids, one per bell: 12 V, 5 N, 10 mm stroke. Coils measured 7.2 Ω (2026-11-29), so about 1.8 A and 23 W each at 13 V while on. |
 | Controller | ESP32-S3 (chip revision 0.2), 16 MB flash, no PSRAM, programmed through its own USB port (shows up as `/dev/ttyACM0` on Linux). |
-| Outputs | Two 8-bit shift registers, written with `shiftOut` (most significant bit first) and then latched. |
-| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). A USB power bank fed the 2024 setup. |
+| Outputs | Two SN74HC595N 8-bit shift registers, written with `shiftOut` (most significant bit first) and then latched. On the chip, QA is pin 15 and QB to QH are pins 1 to 7; GND is pin 8, VCC pin 16. |
+| Drivers | 7 red DRV8833 dual H-bridge modules (TB6612-style pinout: AIN1, AIN2, BIN1, BIN2, STBY / VM, AO1, AO2, BO1, BO2), apparently one bridge per solenoid: 14 bridges for 13 solenoids, one spare. Connected with Dupont jumper wires; the solenoid ribbon cable lands on a Deek-Robot Nano terminal adapter used as a screw-terminal block. The DRV8833 is rated 10.8 V (absolute maximum 11.8 V) and 1.5 A per bridge: the 12 V supply and the 1.7 A solenoids are beyond both. |
+| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). The solenoid supply measured 13 V at the driver outputs with no coil drawing current. The 3.3 V logic (ESP32, shift registers) and the solenoid supply must share a ground: a missing ground link left the shift registers at 2.3 V and silenced two bells. A USB power bank fed the 2024 setup. |
 
 Wiring, as the firmware expects it:
 
@@ -28,8 +29,7 @@ A high output energises the solenoid.
 These were never written down. Fill them in from the machine:
 
 - What provides the 12 V (power bank with a USB-PD trigger, boost converter, mains adapter) and how much current it can give. Three bells struck together draw about 5 A at 12 V.
-- Driver between the shift registers and the solenoids. An early prototype schematic used DRV8833 boards, which are rated for 10.8 V and 1.5 A per output at most: below what these solenoids want on both counts.
-- Shift register part number and its supply voltage. The prototype used the 74HC595.
+- The shift registers' supply voltage (3.3 V or 5 V).
 - Exact ESP32-S3 board.
 
 ## Build and flash
