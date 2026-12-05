@@ -1147,6 +1147,8 @@ Score joy_to_the_world() {
     return score;
 }
 
+// Not in the playlist since 2026-12-05 (taken out of scoreByIndex) because it sounds bad on the bells.
+// Add it back there to play it again.
 Score let_it_snow() {
     Score score;
     // Let It Snow, verse - bridge - verse, written quarter = 2, swung. F major.

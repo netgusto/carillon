@@ -38,6 +38,11 @@ button{cursor:pointer}
 .set{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
 .set:first-child{border-top:0;padding-top:0}.set:last-child{padding-bottom:0}
 .set span{font-weight:550}
+.set.wrap{flex-wrap:wrap}
+.boost{display:grid;grid-template-columns:repeat(9,1fr);width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.boost button{border:0;background:transparent;padding:8px 0;font-size:13px;font-variant-numeric:tabular-nums}
+.boost button+button{border-left:1px solid var(--line)}
+.boost button.on{background:var(--acc);color:var(--card);font-weight:600}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-shrink:0}
 .seg button{border:0;background:transparent;padding:7px 13px;font-size:14px}
 .seg button+button{border-left:1px solid var(--line)}
@@ -103,6 +108,7 @@ footer{font-size:12px;color:var(--mute);text-align:center;line-height:1.8;margin
   <div class="set"><span>Auto play</span><div class="seg" id="auto"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
   <div class="set"><span>Every</span><select id="interval"></select></div>
   <div class="set"><span>Volume<small class="sub">from the next tune</small></span><div class="seg" id="level"><button data-v="0">Light</button><button data-v="1">Soft</button><button data-v="2">Loud</button></div></div>
+  <div class="set wrap"><span>Light strength<small class="sub">ms added to every light strike, from the next one</small></span><div class="boost" id="boost"><button data-v="0">Light</button><button data-v="100">+0.1</button><button data-v="200">+0.2</button><button data-v="300">+0.3</button><button data-v="400">+0.4</button><button data-v="500">+0.5</button><button data-v="1000">+1</button><button data-v="1500">+1.5</button><button data-v="2000">+2</button></div></div>
 </section>
 
 <section class="card">
@@ -122,6 +128,7 @@ footer{font-size:12px;color:var(--mute);text-align:center;line-height:1.8;margin
 <script>
 const $ = id => document.getElementById(id);
 const LEVELS = ['Light', 'Soft', 'Loud'];
+const levelName = (lv, boost) => LEVELS[lv] + (lv === 0 && boost ? ' +' + boost / 1000 + ' ms' : '');
 const INTERVALS = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60];
 const BELLS = ['C4', 'C#4', 'D4', 'D#4', 'E4', 'F4', 'F#4', 'G4', 'G#4', 'A4', 'A#4', 'B4', 'C5'];
 const SCALE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
@@ -173,7 +180,7 @@ function render() {
   if (!S || !T.length) return;
   const s = S, playing = s.tune >= 0;
   $('label').textContent = playing ? 'Now playing' : s.auto ? 'Next tune' : 'Auto play is off';
-  $('lvl').textContent = LEVELS[s.level];
+  $('lvl').textContent = levelName(s.level, s.lightBoost);
   $('title').textContent = playing ? title(s.tune) : T[s.next];
   if (testLevel === null) { testLevel = s.level; showTestLevel(); }
   for (const b of $('bells').children) b.disabled = playing;
@@ -182,6 +189,7 @@ function render() {
   $('go').textContent = playing ? 'Next tune' : 'Play now';
   for (const b of $('auto').children) b.className = (b.dataset.v == 1) == s.auto ? 'on' : '';
   for (const b of $('level').children) b.className = b.dataset.v == s.level ? 'on' : '';
+  for (const b of $('boost').children) b.className = b.dataset.v == s.lightBoost ? 'on' : '';
   if (document.activeElement !== $('interval')) $('interval').value = s.interval;
 
   const played = new Set(s.deck.slice(0, s.pos));
@@ -275,6 +283,7 @@ $('scale').onclick = () => { tick.step = -1; cmd(S && S.tune === scaleTune ? '/a
 $('go').onclick = () => cmd('/api/next');  // idle: play the next tune now; playing: skip to it
 $('auto').onclick = e => { if (e.target.dataset.v) cmd('/api/settings?auto=' + e.target.dataset.v); };
 $('level').onclick = e => { if (e.target.dataset.v) cmd('/api/settings?level=' + e.target.dataset.v); };
+$('boost').onclick = e => { if (e.target.dataset.v) cmd('/api/settings?lightBoost=' + e.target.dataset.v); };
 $('interval').onchange = e => cmd('/api/settings?interval=' + e.target.value);
 
 function load() { req('/api/tunes').then(r => { T = r.titles; D = r.durations; scaleTune = r.scaleTune; scaleStep = r.scaleStepMs; build(); poll(); }).catch(() => { online(false); setTimeout(load, 2000); }); }

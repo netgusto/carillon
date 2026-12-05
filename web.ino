@@ -344,7 +344,7 @@ esp_err_t stateHandler(httpd_req_t *req) {
   }
 
   String s = "{\"tune\":" + String((int)st.tune) + ",\"elapsed\":" + String(elapsed) + ",\"duration\":" + String(st.tuneDurationMs);
-  s += ",\"level\":" + String((int)st.level) + ",\"auto\":" + (st.autoPlay ? "true" : "false");
+  s += ",\"level\":" + String((int)st.level) + ",\"lightBoost\":" + String((int)st.lightBoostUs) + ",\"auto\":" + (st.autoPlay ? "true" : "false");
   s += ",\"interval\":" + String(st.intervalMs / 1000) + ",\"nextIn\":" + String(nextIn);
   s += ",\"next\":" + String(st.deck[st.deckPos]) + ",\"pos\":" + String(st.deckPos) + ",\"deck\":[";
   for (int i = 0; i < SCORE_COUNT; i++) {
@@ -377,7 +377,8 @@ esp_err_t stateHandler(httpd_req_t *req) {
   return sendJson(req, s);
 }
 
-// /api/play?tune=N, /api/stop, /api/next, /api/settings?auto=0|1&interval=SECONDS&level=0..2,
+// /api/play?tune=N, /api/stop, /api/next,
+// /api/settings?auto=0|1&interval=SECONDS&level=0..2&lightBoost=US (one of LIGHT_BOOSTS_US),
 // /api/test/scale?level=0..2, /api/test/bell?bell=0..12&level=0..2
 esp_err_t commandHandler(httpd_req_t *req) {
   char query[96] = "", value[16];
@@ -404,6 +405,9 @@ esp_err_t commandHandler(httpd_req_t *req) {
     }
     if (httpd_query_key_value(query, "level", value, sizeof value) == ESP_OK) {
       ok &= sendCommand(CMD_LEVEL, atoi(value));
+    }
+    if (httpd_query_key_value(query, "lightBoost", value, sizeof value) == ESP_OK) {
+      ok &= sendCommand(CMD_LIGHT_BOOST, atoi(value));
     }
   }
   if (!ok) {

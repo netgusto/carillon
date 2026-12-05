@@ -23,7 +23,7 @@ struct Score;
 
 // A request from the web page to loop(), see section 6. Declared up here, before the first
 // function, because that is where Arduino puts the function prototypes it generates.
-enum CommandType : uint8_t { CMD_PLAY, CMD_STOP, CMD_NEXT, CMD_AUTO, CMD_INTERVAL, CMD_LEVEL, CMD_SCALE, CMD_BELL };
+enum CommandType : uint8_t { CMD_PLAY, CMD_STOP, CMD_NEXT, CMD_AUTO, CMD_INTERVAL, CMD_LEVEL, CMD_SCALE, CMD_BELL, CMD_LIGHT_BOOST };
 struct Command {
   CommandType type;
   int32_t value;
@@ -171,6 +171,22 @@ const int LEVEL_COUNT = 3;
 // cuts). A score changes it from any point with {Light, 0}, {Soft, 0} or {Loud, 0}.
 uint8_t defaultLevel = LIGHT_LEVEL;
 
+// Added to every light strike, chosen on the web page (kept across power cuts), one of
+// LIGHT_BOOSTS_US. Light is calibrated at the very edge of ringing, and the edge moves (room
+// temperature, the supply, a bell shifting a little): the boost gives a bell that has gone
+// quiet its note back without recalibrating. Applies from the next strike.
+const unsigned int LIGHT_BOOSTS_US[] = { 0, 100, 200, 300, 400, 500, 1000, 1500, 2000 };
+unsigned int lightBoostUs = 0;
+
+bool isLightBoost(long us) {
+  for (unsigned int b : LIGHT_BOOSTS_US) {
+    if ((long)b == us) {
+      return true;
+    }
+  }
+  return false;
+}
+
 struct LevelCalibration {
   // Pulse for the bell struck alone, in microseconds.
   unsigned int pulseUs[13];
@@ -200,8 +216,14 @@ const LevelCalibration calibration[LEVEL_COUNT] = {
   // of two sweeps). F#4 and G#4 were measured again with 12 strikes per step after playing
   // tunes (F#4 too loud at 11.25 ms, G#4 thin or silent at 7 ms): thresholds drift both ways,
   // so both sit 0.25 to 0.5 ms above the last pulse that rang every time (F#4 9.25, G#4 7.75).
+  // Changed by ear on 2026-12-05, with the light strength (lightBoostUs) at +0 to +0.5 ms:
+  // F#4 too loud, down 1.5 ms; C4, the quietest bell, up 0.7 ms; C5, B4 and G4 up 0.5 ms; then
+  // every bell down 0.2 ms; then D4, E4 and F4 up 0.3 ms; then C#4 down and F#4 up 0.2 ms;
+  // then F4 up 0.1 ms.
+  // F#4 (8.25) is well below where it rang every time on 2026-11-29 (9 ms): the first value to
+  // raise if it drops notes.
   { //  C4    C#4     D4    D#4     E4     F4    F#4     G4    G#4     A4    A#4     B4     C5
-    {  7000,  8000,  8500,  7500,  7500,  7000,  9750,  8000,  8000,  7000,  9000,  9500,  8500 },
+    {  7500,  7600,  8600,  7300,  7600,  7200,  8250,  8300,  7800,  6800,  8800,  9800,  8800 },
     {  5100,  4900,  3400,  4300,  5200,  2400,  2400,  4900,  5200,  5000,  4000,  6100,  4900 },
     0.09f, 0.06f, 300, 18000 },
   // SOFT: a gentle strike that still gives a clear note every time. Per bell, the shortest
@@ -237,7 +259,7 @@ bool strikeNote(int bell, uint8_t level, unsigned long nowUs) {
   if (notesOn[bell]) {
     return false;  // this bell is already being struck (same note in two voices)
   }
-  pulseRemainingUs[bell] = (double)calibration[level].pulseUs[bell];
+  pulseRemainingUs[bell] = (double)calibration[level].pulseUs[bell] + (level == LIGHT_LEVEL ? lightBoostUs : 0);
   pulseStartUs[bell] = nowUs;
   coilLevel[bell] = level;
   notesOn[bell] = true;
@@ -391,7 +413,7 @@ void playScore(const Score &score) {
 // HELPER: The playlist. To add a song: one more case below, its title in SCORE_TITLES,
 // and SCORE_COUNT + 1.
 // ---------------------------------------------------------------------
-const int SCORE_COUNT = 36;
+const int SCORE_COUNT = 35;
 
 Score scoreByIndex(int r) {
   switch (r) {
@@ -410,27 +432,26 @@ Score scoreByIndex(int r) {
     case 12: return canon_de_noel();
     case 13: return mon_beau_sapin();
     case 14: return joy_to_the_world();
-    case 15: return let_it_snow();
-    case 16: return white_christmas();
-    case 17: return kling_glockchen();
-    case 18: return leise_rieselt();
-    case 19: return il_est_ne();
-    case 20: return les_anges();
-    case 21: return minuit_chretiens();
-    case 22: return entre_le_boeuf();
-    case 23: return alle_jahre_wieder();
-    case 24: return ihr_kinderlein_kommet();
-    case 25: return o_du_froehliche();
-    case 26: return morgen_kommt_der_weihnachtsmann();
-    case 27: return lasst_uns_froh();
-    case 28: return rudolph();
-    case 29: return jingle_bell_rock();
-    case 30: return santa_claus_is_coming();
-    case 31: return nutcracker_march();
-    case 32: return frosty_the_snowman();
-    case 33: return suesser_die_glocken();
-    case 34: return vois_sur_ton_chemin();
-    case 35: return nutcracker_reed_flutes();
+    case 15: return white_christmas();
+    case 16: return kling_glockchen();
+    case 17: return leise_rieselt();
+    case 18: return il_est_ne();
+    case 19: return les_anges();
+    case 20: return minuit_chretiens();
+    case 21: return entre_le_boeuf();
+    case 22: return alle_jahre_wieder();
+    case 23: return ihr_kinderlein_kommet();
+    case 24: return o_du_froehliche();
+    case 25: return morgen_kommt_der_weihnachtsmann();
+    case 26: return lasst_uns_froh();
+    case 27: return rudolph();
+    case 28: return jingle_bell_rock();
+    case 29: return santa_claus_is_coming();
+    case 30: return nutcracker_march();
+    case 31: return frosty_the_snowman();
+    case 32: return suesser_die_glocken();
+    case 33: return vois_sur_ton_chemin();
+    case 34: return nutcracker_reed_flutes();
     default: return somewhere_in_my_memory();
   }
 }
@@ -452,7 +473,6 @@ const char *const SCORE_TITLES[] = {
   "Canon de Noël",
   "Mon beau sapin",
   "Joy to the World",
-  "Let It Snow",
   "White Christmas",
   "Kling, Glöckchen",
   "Leise rieselt der Schnee",
@@ -603,10 +623,14 @@ void loadSettings() {
   autoPlay = prefs.getBool("auto", autoPlay);
   songIntervalMs = prefs.getULong("interval", songIntervalMs);
   defaultLevel = prefs.getUChar("level", defaultLevel);
+  lightBoostUs = prefs.getUInt("lightboost", lightBoostUs);
   prefs.end();
   songIntervalMs = constrain(songIntervalMs, MIN_INTERVAL_MS, MAX_INTERVAL_MS);
   if (defaultLevel >= LEVEL_COUNT) {
     defaultLevel = LIGHT_LEVEL;
+  }
+  if (!isLightBoost(lightBoostUs)) {
+    lightBoostUs = 0;
   }
 }
 
@@ -617,6 +641,7 @@ void saveSettings() {
   prefs.putBool("auto", autoPlay);
   prefs.putULong("interval", songIntervalMs);
   prefs.putUChar("level", defaultLevel);
+  prefs.putUInt("lightboost", lightBoostUs);
   prefs.end();
   settingsDirty = false;
 }
@@ -637,6 +662,7 @@ struct PlayerStatus {
   bool idle;                  // no tune playing and every solenoid off
   bool autoPlay;
   uint8_t level;              // defaultLevel
+  uint16_t lightBoostUs;
   uint32_t intervalMs;
   uint32_t tuneStartMs;       // millis() when the tune started
   uint32_t tuneDurationMs;
@@ -669,6 +695,7 @@ void publishStatus() {
   s.idle = !playing && !anyCoilOn();
   s.autoPlay = autoPlay;
   s.level = defaultLevel;
+  s.lightBoostUs = lightBoostUs;
   s.intervalMs = songIntervalMs;
   s.tuneStartMs = tuneStartMillis;
   s.tuneDurationMs = currentTune == TEST_SCALE ? scaleDurationMs : currentTune >= 0 ? scoreDurationMs[currentTune] : 0;
@@ -769,6 +796,12 @@ void handleCommand(const Command &c) {
     case CMD_LEVEL:
       if (c.value >= 0 && c.value < LEVEL_COUNT) {
         defaultLevel = c.value;  // from the next tune on
+        settingsDirty = true;
+      }
+      break;
+    case CMD_LIGHT_BOOST:
+      if (isLightBoost(c.value)) {
+        lightBoostUs = c.value;  // from the next strike on
         settingsDirty = true;
       }
       break;

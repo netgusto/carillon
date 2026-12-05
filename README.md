@@ -1,6 +1,6 @@
 # Carillon
 
-Thirteen tuned hand bells, each struck by its own solenoid. An ESP32-S3 plays one Christmas tune every five minutes from a playlist of 36, and serves a web page on the home WiFi to see what is playing and control it.
+Thirteen tuned hand bells, each struck by its own solenoid. An ESP32-S3 plays one Christmas tune every five minutes from a playlist of 35, and serves a web page on the home WiFi to see what is playing and control it.
 
 The tunes can be listened to without the machine using the preview in [carillon-rust](https://github.com/netgusto/carillon-rust), which renders the same scores to a WAV file.
 
@@ -10,10 +10,10 @@ The tunes can be listened to without the machine using the preview in [carillon-
 |---|---|
 | Bells | Fuzeau ref. 70610, 13 tuned bells, chromatic from C4 to C5 as named in the code. They sound two octaves higher than their names. |
 | Strikers | 13 Heschen HS-0530B push-pull solenoids, one per bell: 12 V, 5 N, 10 mm stroke. Coils measured 7.2 Ω (2026-11-29), so about 1.8 A and 23 W each at 13 V while on. |
-| Controller | ESP32-S3 (chip revision 0.2), 16 MB flash, no PSRAM, programmed through its own USB port (shows up as `/dev/ttyACM0` on Linux). |
-| Outputs | Two SN74HC595N 8-bit shift registers, written with `shiftOut` (most significant bit first) and then latched. On the chip, QA is pin 15 and QB to QH are pins 1 to 7; GND is pin 8, VCC pin 16. |
+| Controller | ESP32-S3-DevKitC-1 type board (a Hornaxys clone), ESP32-S3 chip revision 0.2, 16 MB flash, no PSRAM, programmed through its own USB port (shows up as `/dev/ttyACM0` on Linux). |
+| Outputs | Two SN74HC595N 8-bit shift registers on 3.3 V, written with `shiftOut` (most significant bit first) and then latched. On the chip, QA is pin 15 and QB to QH are pins 1 to 7; GND is pin 8, VCC pin 16. |
 | Drivers | 7 red DRV8833 dual H-bridge modules (TB6612-style pinout: AIN1, AIN2, BIN1, BIN2, STBY / VM, AO1, AO2, BO1, BO2), apparently one bridge per solenoid: 14 bridges for 13 solenoids, one spare. Connected with Dupont jumper wires; the solenoid ribbon cable lands on a Deek-Robot Nano terminal adapter used as a screw-terminal block. The DRV8833 is rated 10.8 V (absolute maximum 11.8 V) and 1.5 A per bridge: the 12 V supply and the 1.7 A solenoids are beyond both. |
-| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). The solenoid supply measured 13 V at the driver outputs with no coil drawing current. The 3.3 V logic (ESP32, shift registers) and the solenoid supply must share a ground: a missing ground link left the shift registers at 2.3 V and silenced two bells. A USB power bank fed the 2024 setup. |
+| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). The solenoid supply measured 13 V at the driver outputs with no coil drawing current. The 3.3 V logic (ESP32, shift registers) and the solenoid supply must share a ground: a missing ground link left the shift registers at 2.3 V and silenced two bells. The 12 V comes from a USB-C PD power bank, an AMEGAT PBQ2610 (140 W USB PD 3.1, up to 60 W at 12 V, 27,600 mAh), through a USB-C PD trigger that asks it for 12 V and ends in a DC barrel plug (centre positive). Two step-down converter modules (marked V1426-1420; 5 to 30 V in, fixed 3.3 V and 5 V out, 3 A maximum) make the logic rails from it. |
 
 Wiring, as the firmware expects it:
 
@@ -22,15 +22,7 @@ Wiring, as the firmware expects it:
 | SN1 | GPIO 35 | GPIO 36 | GPIO 37 | bit 0 to bit 7 = C4, C#4, D4, D#4, E4, F4, F#4, G4 |
 | SN2 | GPIO 38 | GPIO 39 | GPIO 40 | bit 0 to bit 4 = G#4, A4, A#4, B4, C5 |
 
-A high output energises the solenoid.
-
-### Not recorded yet
-
-These were never written down. Fill them in from the machine:
-
-- What provides the 12 V (power bank with a USB-PD trigger, boost converter, mains adapter) and how much current it can give. Three bells struck together draw about 5 A at 12 V.
-- The shift registers' supply voltage (3.3 V or 5 V).
-- Exact ESP32-S3 board.
+A high output energises the solenoid. The whole circuit (driver modules, solenoid wiring, power rails) is described in [circuit.md](circuit.md).
 
 ## Build and flash
 
@@ -47,14 +39,14 @@ With two boards around, upload by the board's serial number rather than `/dev/tt
 
 ## How it plays
 
-- **Playlist.** The 36 tunes are shuffled like a deck of cards: each plays once before any comes back, then the deck is shuffled again. A tune played from the web page counts as played in the round. A power cut starts a fresh shuffle.
+- **Playlist.** The 35 tunes are shuffled like a deck of cards: each plays once before any comes back, then the deck is shuffled again. A tune played from the web page counts as played in the round. A power cut starts a fresh shuffle.
 - **Interval.** Five minutes from the start of one tune to the start of the next, changed on the web page (1 to 60 minutes). A tune started from the page restarts the count.
 - **Strike.** A note is a short pulse on its solenoid (7 to 14 ms, depending on the bell and the level). The pulse ends by itself; the note length in the score only sets when the next note starts. Each pulse starts a few milliseconds after its note time, earlier for the bells whose striker takes longer to land, so that every strike lands exactly on the beat.
 - **Watchdog.** If `loop()` stops running for about five seconds the board resets, and `setup()` releases every solenoid.
 
 ## Web control
 
-On the home WiFi the carillon answers at **http://carillon.local/** (or its address on the network). The page shows the tune playing with its progress, the next tune and when it starts, and the playlist with what has been played in the current round. Tap a tune to play it now. It also has Stop, Next tune, auto play on or off, the interval and the volume level (light, soft or loud, from the next tune on). Those three settings are kept across power cuts.
+On the home WiFi the carillon answers at **http://carillon.local/** (or its address on the network). The page shows the tune playing with its progress, the next tune and when it starts, and the playlist with what has been played in the current round. Tap a tune to play it now. It also has Stop, Next tune, auto play on or off, the interval and the volume level (light, soft or loud, from the next tune on). The **Light strength** row adds 0, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 1.5 or 2 ms to every light strike, from the next strike on. Light is calibrated at the very edge of ringing and that edge moves (thresholds drifted up to 1 ms within an hour during calibration; room temperature, the supply and bells shifting all move it), so when a bell goes quiet on light after a while, raise it a step instead of recalibrating. These four settings are kept across power cuts.
 
 The **Bell test** card helps find a bell that does not ring: tap one of the 13 bells (C4 to C5, numbered 1 to 13) to strike it once with its calibrated pulse, or play the chromatic scale, up and down at half a second per bell, which lights each bell on the page as it is struck. It has its own light, soft or loud choice, and neither counts as a tune played nor moves the schedule.
 
@@ -64,9 +56,9 @@ The page talks to a small JSON API, handy for scripts:
 |---|---|
 | `GET /api/state` | What is playing, elapsed and total time, the next tune and when, the shuffle, the settings, WiFi, and the strike timing figures below |
 | `GET /api/tunes` | Titles and lengths, in playlist order |
-| `POST /api/play?tune=N` | Play tune N now (0 to 35) |
+| `POST /api/play?tune=N` | Play tune N now (0 to 34) |
 | `POST /api/stop`, `POST /api/next` | Stop the tune; play the next tune of the shuffle now |
-| `POST /api/settings?auto=0\|1&interval=SECONDS&level=0\|1\|2` | Change any of the settings |
+| `POST /api/settings?auto=0\|1&interval=SECONDS&level=0\|1\|2&lightBoost=0\|100\|200\|300\|400\|500\|1000\|1500\|2000` | Change any of the settings (`lightBoost` in microseconds) |
 | `POST /api/test/scale?level=0\|1\|2` | Bell test: the chromatic scale (stop it with `/api/stop`) |
 | `POST /api/test/bell?bell=0..12&level=0\|1\|2` | Bell test: strike one bell, when no tune is playing |
 
