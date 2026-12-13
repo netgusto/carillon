@@ -188,8 +188,11 @@ const LevelCalibration calibration[LEVEL_COUNT] = {
   // C4 -1.3, C#4 -1.2, D4 -1.3, D#4 -0.3, E4 -0.4, F4 -0.2, F#4 -0.7, G4 -0.3, G#4 -0.5,
   // A#4 -0.7, C5 -0.9 ms; A4 and B4 unchanged. Every bell that changed went down: the strikes
   // are stronger with the new wiring.
+  // And on 2026-12-13, the same way, on the replacement ESP32 board and D1 driver module:
+  // C4 -0.2, C#4 -0.1, D4 -0.2, D#4 -0.3, E4 -0.4, F4 -0.4, G4 -0.5, G#4 -0.4, A4 -0.3,
+  // A#4 -0.1, B4 -0.6 ms; F#4 and C5 unchanged.
   { //  C4    C#4     D4    D#4     E4     F4    F#4     G4    G#4     A4    A#4     B4     C5
-    {  6200,  6400,  7300,  7000,  7200,  7000,  7550,  8000,  7300,  6800,  8100,  9800,  7900 },
+    {  6000,  6300,  7100,  6700,  6800,  6600,  7550,  7500,  6900,  6500,  8000,  9200,  7900 },
     {  5100,  4900,  3400,  4300,  5200,  2400,  2400,  4900,  5200,  5000,  4000,  6100,  4900 },
     0.09f, 0.06f, 300, 18000 },
   // SOFT: a gentle strike that still gives a clear note every time. Per bell, the shortest
