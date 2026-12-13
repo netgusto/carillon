@@ -23,7 +23,7 @@ struct Score;
 
 // A request from the web page to loop(), see section 6. Declared up here, before the first
 // function, because that is where Arduino puts the function prototypes it generates.
-enum CommandType : uint8_t { CMD_PLAY, CMD_STOP, CMD_NEXT, CMD_AUTO, CMD_INTERVAL, CMD_LEVEL, CMD_SCALE, CMD_BELL, CMD_LIGHT_BOOST };
+enum CommandType : uint8_t { CMD_PLAY, CMD_STOP, CMD_NEXT, CMD_AUTO, CMD_INTERVAL, CMD_LEVEL, CMD_SCALE, CMD_BELL, CMD_LIGHT_BOOST, CMD_TRIM };
 struct Command {
   CommandType type;
   int32_t value;
@@ -93,64 +93,26 @@ bool playing = false;  // Will set to true when we load a new song
 bool notesOn[13] = { false };
 
 // ---------------------------------------------------------------------
-// 4) SHIFT REGISTER PINS & HELPERS (adjust for your wiring)
+// 4) SOLENOID DRIVER PINS (adjust for your wiring)
 // ---------------------------------------------------------------------
-const int SN1_DATA  = 35;  // For notes 0..7
-const int SN1_CLOCK = 36;
-const int SN1_LATCH = 37;
+// One ESP32 pin per note, wired to the xIN2 input of its driver (circuit.md has the table).
+// Pins with no role at boot, no pull-up at reset and no high pulse at power-up (ESP32-S3
+// datasheet v2.2, tables 2-1 and 2-2).
+// E4 was on GPIO 15 until 2026-12-06, when that pin stopped driving its bell.
+//                         C4 C#4 D4 D#4  E4  F4 F#4 G4 G#4 A4 A#4  B4  C5
+const int NOTE_PINS[13] = {  4,  5, 6,  7, 13, 16, 17, 8, 42, 9, 10, 11, 12 };
 
-const int SN2_DATA  = 38;  // For notes 8..12
-const int SN2_CLOCK = 39;
-const int SN2_LATCH = 40;
-
-String byteToBinaryString(uint8_t b) {
-  String s;
-  for (int i = 7; i >= 0; i--) {
-    s += (b & (1 << i)) ? '1' : '0';
-  }
-  return s;
-}
+// STBY of every driver module, high = awake. A 10 k resistor to ground holds the line low, so
+// the drivers sleep (outputs off whatever their inputs do) from power-on, during a reset and
+// while flashing. Raised in setup() once every driver input is low. A driver that is awake
+// while its inputs float can hold its solenoid on: that burned a module on 2026-12-06.
+const int DRIVERS_AWAKE_PIN = 41;
 
 void updateSolenoids() {
-  // SN1 => notes 0..7
-  uint8_t first_byte = 0;
-  for (int i = 0; i < 8; i++) {
-    if (i < 13 && notesOn[i]) {
-      first_byte |= (1 << i);
-    }
+  for (int i = 0; i < 13; i++) {
+    digitalWrite(NOTE_PINS[i], notesOn[i] ? HIGH : LOW);
   }
-  // SN2 => notes 8..12
-  uint8_t second_byte = 0;
-  for (int i = 8; i < 13; i++) {
-    if (notesOn[i]) {
-      second_byte |= (1 << (i - 8));
-    }
-  }
-
-  // Send first_byte to SN1
-  digitalWrite(SN1_LATCH, LOW);
-  shiftOut(SN1_DATA, SN1_CLOCK, MSBFIRST, first_byte);
-  digitalWrite(SN1_LATCH, HIGH);
-
-  // Send second_byte to SN2
-  digitalWrite(SN2_LATCH, LOW);
-  shiftOut(SN2_DATA, SN2_CLOCK, MSBFIRST, second_byte);
-  digitalWrite(SN2_LATCH, HIGH);
-
-  // Debug (optional):
-  // Serial.print("SN2 SN1: ");
-  // Serial.print(byteToBinaryString(second_byte));
-  // Serial.print(" ");
-  // Serial.println(byteToBinaryString(first_byte));
 }
-
-void snLow(int data_pin, int clock_pin, int latch_pin) {
-  digitalWrite(latch_pin, LOW);
-  shiftOut(data_pin, clock_pin, MSBFIRST, 0x00);
-  digitalWrite(latch_pin, HIGH);
-}
-void sn1Low() { snLow(SN1_DATA, SN1_CLOCK, SN1_LATCH); }
-void sn2Low() { snLow(SN2_DATA, SN2_CLOCK, SN2_LATCH); }
 
 // ---------------------------------------------------------------------
 // 5) STRIKE CALIBRATION, ONE SET PER VOLUME LEVEL
@@ -171,15 +133,16 @@ const int LEVEL_COUNT = 3;
 // cuts). A score changes it from any point with {Light, 0}, {Soft, 0} or {Loud, 0}.
 uint8_t defaultLevel = LIGHT_LEVEL;
 
-// Added to every light strike, chosen on the web page (kept across power cuts), one of
-// LIGHT_BOOSTS_US. Light is calibrated at the very edge of ringing, and the edge moves (room
-// temperature, the supply, a bell shifting a little): the boost gives a bell that has gone
-// quiet its note back without recalibrating. Applies from the next strike.
-const unsigned int LIGHT_BOOSTS_US[] = { 0, 100, 200, 300, 400, 500, 1000, 1500, 2000 };
-unsigned int lightBoostUs = 0;
+// Added to every light strike (taken off when negative), chosen on the web page (kept across
+// power cuts), one of LIGHT_OFFSETS_US. Light is calibrated at the very edge of ringing, and the
+// edge moves (room temperature, the supply, a bell shifting a little, the wiring): a positive
+// offset gives a bell that has gone quiet its note back, a negative one softens strikes that
+// have become too strong, without recalibrating. Applies from the next strike.
+const int LIGHT_OFFSETS_US[] = { -2000, -1500, -1000, -500, 0, 100, 200, 300, 400, 500, 1000, 1500, 2000 };
+int lightBoostUs = 0;
 
 bool isLightBoost(long us) {
-  for (unsigned int b : LIGHT_BOOSTS_US) {
+  for (int b : LIGHT_OFFSETS_US) {
     if ((long)b == us) {
       return true;
     }
@@ -220,10 +183,13 @@ const LevelCalibration calibration[LEVEL_COUNT] = {
   // F#4 too loud, down 1.5 ms; C4, the quietest bell, up 0.7 ms; C5, B4 and G4 up 0.5 ms; then
   // every bell down 0.2 ms; then D4, E4 and F4 up 0.3 ms; then C#4 down and F#4 up 0.2 ms;
   // then F4 up 0.1 ms.
-  // F#4 (8.25) is well below where it rang every time on 2026-11-29 (9 ms): the first value to
-  // raise if it drops notes.
+  // Changed by ear again on 2026-12-06, after the rewiring (each bell on its own ESP32 pin, no
+  // shift registers), with the per-bell buttons of the web page and the light strength at 0:
+  // C4 -1.3, C#4 -1.2, D4 -1.3, D#4 -0.3, E4 -0.4, F4 -0.2, F#4 -0.7, G4 -0.3, G#4 -0.5,
+  // A#4 -0.7, C5 -0.9 ms; A4 and B4 unchanged. Every bell that changed went down: the strikes
+  // are stronger with the new wiring.
   { //  C4    C#4     D4    D#4     E4     F4    F#4     G4    G#4     A4    A#4     B4     C5
-    {  7500,  7600,  8600,  7300,  7600,  7200,  8250,  8300,  7800,  6800,  8800,  9800,  8800 },
+    {  6200,  6400,  7300,  7000,  7200,  7000,  7550,  8000,  7300,  6800,  8100,  9800,  7900 },
     {  5100,  4900,  3400,  4300,  5200,  2400,  2400,  4900,  5200,  5000,  4000,  6100,  4900 },
     0.09f, 0.06f, 300, 18000 },
   // SOFT: a gentle strike that still gives a clear note every time. Per bell, the shortest
@@ -254,12 +220,25 @@ unsigned long pulseStartUs[13] = { 0 };
 uint8_t coilLevel[13] = { 0 };
 unsigned long lastPulseServiceUs = 0;
 
+// Per-bell trim, set on the web page (Bell test) and kept across power cuts: tenths of a
+// millisecond added to that bell's pulse at that level (negative: taken off). It corrects one
+// bell by ear without touching the calibration table; to make a trim permanent, add it to
+// pulseUs above and set it back to 0 on the page.
+const int TRIM_MAX = 30;  // 3 ms either way
+int8_t bellTrim[LEVEL_COUNT][13] = {};
+
+// The pulse of a bell struck alone, with its trim and the light strength, in microseconds.
+long soloPulseUs(int bell, uint8_t level) {
+  long us = (long)calibration[level].pulseUs[bell] + 100L * bellTrim[level][bell] + (level == LIGHT_LEVEL ? lightBoostUs : 0);
+  return us < 1000 ? 1000 : us;
+}
+
 // Energise a solenoid for its calibrated pulse. Returns true if the outputs changed.
 bool strikeNote(int bell, uint8_t level, unsigned long nowUs) {
   if (notesOn[bell]) {
     return false;  // this bell is already being struck (same note in two voices)
   }
-  pulseRemainingUs[bell] = (double)calibration[level].pulseUs[bell] + (level == LIGHT_LEVEL ? lightBoostUs : 0);
+  pulseRemainingUs[bell] = (double)soloPulseUs(bell, level);
   pulseStartUs[bell] = nowUs;
   coilLevel[bell] = level;
   notesOn[bell] = true;
@@ -623,7 +602,15 @@ void loadSettings() {
   autoPlay = prefs.getBool("auto", autoPlay);
   songIntervalMs = prefs.getULong("interval", songIntervalMs);
   defaultLevel = prefs.getUChar("level", defaultLevel);
-  lightBoostUs = prefs.getUInt("lightboost", lightBoostUs);
+  // "lightoffset" (signed) replaced "lightboost" (unsigned, 0 or more) on 2026-12-06
+  if (prefs.isKey("lightoffset")) {
+    lightBoostUs = prefs.getInt("lightoffset", lightBoostUs);
+  } else if (prefs.isKey("lightboost")) {
+    lightBoostUs = (int)prefs.getUInt("lightboost", 0);
+  }
+  if (prefs.getBytesLength("trim") == sizeof bellTrim) {
+    prefs.getBytes("trim", bellTrim, sizeof bellTrim);
+  }
   prefs.end();
   songIntervalMs = constrain(songIntervalMs, MIN_INTERVAL_MS, MAX_INTERVAL_MS);
   if (defaultLevel >= LEVEL_COUNT) {
@@ -631,6 +618,11 @@ void loadSettings() {
   }
   if (!isLightBoost(lightBoostUs)) {
     lightBoostUs = 0;
+  }
+  for (int lv = 0; lv < LEVEL_COUNT; lv++) {
+    for (int b = 0; b < 13; b++) {
+      bellTrim[lv][b] = constrain(bellTrim[lv][b], -TRIM_MAX, TRIM_MAX);
+    }
   }
 }
 
@@ -641,7 +633,8 @@ void saveSettings() {
   prefs.putBool("auto", autoPlay);
   prefs.putULong("interval", songIntervalMs);
   prefs.putUChar("level", defaultLevel);
-  prefs.putUInt("lightboost", lightBoostUs);
+  prefs.putInt("lightoffset", lightBoostUs);
+  prefs.putBytes("trim", bellTrim, sizeof bellTrim);
   prefs.end();
   settingsDirty = false;
 }
@@ -662,7 +655,8 @@ struct PlayerStatus {
   bool idle;                  // no tune playing and every solenoid off
   bool autoPlay;
   uint8_t level;              // defaultLevel
-  uint16_t lightBoostUs;
+  int16_t lightBoostUs;       // negative: taken off
+  int8_t trim[LEVEL_COUNT][13];  // bellTrim
   uint32_t intervalMs;
   uint32_t tuneStartMs;       // millis() when the tune started
   uint32_t tuneDurationMs;
@@ -696,6 +690,7 @@ void publishStatus() {
   s.autoPlay = autoPlay;
   s.level = defaultLevel;
   s.lightBoostUs = lightBoostUs;
+  memcpy(s.trim, bellTrim, sizeof s.trim);
   s.intervalMs = songIntervalMs;
   s.tuneStartMs = tuneStartMillis;
   s.tuneDurationMs = currentTune == TEST_SCALE ? scaleDurationMs : currentTune >= 0 ? scoreDurationMs[currentTune] : 0;
@@ -805,6 +800,19 @@ void handleCommand(const Command &c) {
         settingsDirty = true;
       }
       break;
+    case CMD_TRIM: {  // value = bell + 16 * level + 256 * (trim + TRIM_MAX), or -1: every trim back to 0
+      if (c.value == -1) {
+        memset(bellTrim, 0, sizeof bellTrim);
+        settingsDirty = true;
+        break;
+      }
+      int bell = c.value % 16, level = c.value / 16 % 16, trim = c.value / 256 - TRIM_MAX;
+      if (c.value >= 0 && bell < 13 && level < LEVEL_COUNT && trim >= -TRIM_MAX && trim <= TRIM_MAX) {
+        bellTrim[level][bell] = trim;  // from the next strike on
+        settingsDirty = true;
+      }
+      break;
+    }
     case CMD_SCALE:
       if (!holdPlayback) {
         playScale(c.value);
@@ -837,16 +845,16 @@ void setup() {
   // Use ESP32 hardware RNG for an initial seed
   randomSeed(esp_random());
 
-  pinMode(SN1_DATA,  OUTPUT);
-  pinMode(SN1_CLOCK, OUTPUT);
-  pinMode(SN1_LATCH, OUTPUT);
+  pinMode(DRIVERS_AWAKE_PIN, OUTPUT);
+  digitalWrite(DRIVERS_AWAKE_PIN, LOW);
+  for (int i = 0; i < 13; i++) {
+    pinMode(NOTE_PINS[i], OUTPUT);
+    digitalWrite(NOTE_PINS[i], LOW);
+  }
 
-  pinMode(SN2_DATA,  OUTPUT);
-  pinMode(SN2_CLOCK, OUTPUT);
-  pinMode(SN2_LATCH, OUTPUT);
-
-  sn1Low();
-  sn2Low();
+  delay(5);                               // every driver input has been low for a moment
+  digitalWrite(DRIVERS_AWAKE_PIN, HIGH);  // wake the drivers
+  delay(5);                               // they need about a millisecond to wake up
 
   loadSettings();
   measureScoreDurations();
@@ -938,7 +946,7 @@ void loop() {
     pendingBell = -1;
   }
 
-  // One update of the shift registers per pass, with every change of this pass in it
+  // One update of the driver pins per pass, with every change of this pass in it
   if (outputsChanged) {
     updateSolenoids();
   }

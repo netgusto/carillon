@@ -8,16 +8,15 @@
 // Holds are capped at 5 s and end by themselves. A held solenoid on 12 V draws about 20 W:
 // check logic levels with the solenoid supply disconnected, and keep holds short with it on.
 #include <Arduino.h>
-const int SN1_DATA = 35, SN1_CLOCK = 36, SN1_LATCH = 37;
-const int SN2_DATA = 38, SN2_CLOCK = 39, SN2_LATCH = 40;
+// One ESP32 pin per bell, wired to the xIN2 input of its driver, as in carillon.ino.
+//                         C4 C#4 D4 D#4  E4  F4 F#4 G4 G#4 A4 A#4  B4  C5
+const int NOTE_PINS[13] = {  4,  5, 6,  7, 13, 16, 17, 8, 42, 9, 10, 11, 12 };
+// STBY of every driver module, high = awake; a 10 k resistor to ground holds it low until
+// setup() has set every driver input low.
+const int DRIVERS_AWAKE_PIN = 41;
 
 void writeBits(uint16_t bits) {
-  digitalWrite(SN1_LATCH, LOW);
-  shiftOut(SN1_DATA, SN1_CLOCK, MSBFIRST, bits & 0xFF);
-  digitalWrite(SN1_LATCH, HIGH);
-  digitalWrite(SN2_LATCH, LOW);
-  shiftOut(SN2_DATA, SN2_CLOCK, MSBFIRST, (bits >> 8) & 0xFF);  // QF..QH (13..15) are unused by the firmware
-  digitalWrite(SN2_LATCH, HIGH);
+  for (int i = 0; i < 13; i++) digitalWrite(NOTE_PINS[i], bits >> i & 1);
 }
 
 // Fire every bell in 'bits' at once; bell i is released after us[i] microseconds.
@@ -35,9 +34,13 @@ void fire(uint16_t bits, const long *us) {
 }
 
 void setup() {
-  int pins[] = { SN1_DATA, SN1_CLOCK, SN1_LATCH, SN2_DATA, SN2_CLOCK, SN2_LATCH };
-  for (int p : pins) pinMode(p, OUTPUT);
+  pinMode(DRIVERS_AWAKE_PIN, OUTPUT);
+  digitalWrite(DRIVERS_AWAKE_PIN, LOW);
+  for (int p : NOTE_PINS) pinMode(p, OUTPUT);
   writeBits(0);
+  delay(5);
+  digitalWrite(DRIVERS_AWAKE_PIN, HIGH);  // every input is low: wake the drivers
+  delay(5);
   Serial.setTxTimeoutMs(5);  // not 0: on core 2.0.17 a 0 timeout blocks writes for weeks once nobody reads the port, with any solenoid that is on left on
   Serial.begin(115200);
   Serial.setTimeout(50);
@@ -56,7 +59,7 @@ void loop() {
   }
   if (cmd == 'h') {
     long b = -1, ms = 0;
-    if (sscanf(line.c_str() + 1, "%ld %ld", &b, &ms) != 2 || b < 0 || b > 15 || ms <= 0 || ms > 5000) {
+    if (sscanf(line.c_str() + 1, "%ld %ld", &b, &ms) != 2 || b < 0 || b > 12 || ms <= 0 || ms > 5000) {
       Serial.println("err");
       return;
     }
@@ -78,13 +81,13 @@ void loop() {
   long us[16] = { 0 }; uint16_t bits = 0; bool ok = true;
   if ((cmd == 's' || cmd == 'm') && n == 2) {
     if (vals[1] <= 0 || vals[1] > 30000) ok = false;
-    if (cmd == 's') { if (vals[0] < 0 || vals[0] > 15) ok = false; else bits = 1 << vals[0]; }  // 13..15: unused SN2 outputs, for wiring checks
-    else bits = vals[0] & 0xFFFF;
+    if (cmd == 's') { if (vals[0] < 0 || vals[0] > 12) ok = false; else bits = 1 << vals[0]; }
+    else bits = vals[0] & 0x1FFF;
     for (int i = 0; i < 16; i++) us[i] = vals[1];
   } else if (cmd == 'p' && n >= 2 && n % 2 == 0) {
     for (int k = 0; k < n; k += 2) {
       long b = vals[k], u = vals[k + 1];
-      if (b < 0 || b > 15 || u <= 0 || u > 30000) ok = false;
+      if (b < 0 || b > 12 || u <= 0 || u > 30000) ok = false;
       else { bits |= 1 << b; us[b] = u; }
     }
   } else ok = false;

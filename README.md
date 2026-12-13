@@ -11,18 +11,19 @@ The tunes can be listened to without the machine using the preview in [carillon-
 | Bells | Fuzeau ref. 70610, 13 tuned bells, chromatic from C4 to C5 as named in the code. They sound two octaves higher than their names. |
 | Strikers | 13 Heschen HS-0530B push-pull solenoids, one per bell: 12 V, 5 N, 10 mm stroke. Coils measured 7.2 Ω (2026-11-29), so about 1.8 A and 23 W each at 13 V while on. |
 | Controller | ESP32-S3-DevKitC-1 type board (a Hornaxys clone), ESP32-S3 chip revision 0.2, 16 MB flash, no PSRAM, programmed through its own USB port (shows up as `/dev/ttyACM0` on Linux). |
-| Outputs | Two SN74HC595N 8-bit shift registers on 3.3 V, written with `shiftOut` (most significant bit first) and then latched. On the chip, QA is pin 15 and QB to QH are pins 1 to 7; GND is pin 8, VCC pin 16. |
-| Drivers | 7 red DRV8833 dual H-bridge modules (TB6612-style pinout: AIN1, AIN2, BIN1, BIN2, STBY / VM, AO1, AO2, BO1, BO2), apparently one bridge per solenoid: 14 bridges for 13 solenoids, one spare. Connected with Dupont jumper wires; the solenoid ribbon cable lands on a Deek-Robot Nano terminal adapter used as a screw-terminal block. The DRV8833 is rated 10.8 V (absolute maximum 11.8 V) and 1.5 A per bridge: the 12 V supply and the 1.7 A solenoids are beyond both. |
-| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). The solenoid supply measured 13 V at the driver outputs with no coil drawing current. The 3.3 V logic (ESP32, shift registers) and the solenoid supply must share a ground: a missing ground link left the shift registers at 2.3 V and silenced two bells. The 12 V comes from a USB-C PD power bank, an AMEGAT PBQ2610 (140 W USB PD 3.1, up to 60 W at 12 V, 27,600 mAh), through a USB-C PD trigger that asks it for 12 V and ends in a DC barrel plug (centre positive). Two step-down converter modules (marked V1426-1420; 5 to 30 V in, fixed 3.3 V and 5 V out, 3 A maximum) make the logic rails from it. |
+| Outputs | One ESP32 pin per bell, wired to its driver input, and one pin (GPIO 41) for the STBY line that keeps every driver asleep until the firmware has set the bell pins low. Until 2026-12-05 two 74HC595 shift registers sat in between. |
+| Drivers | 7 red DRV8833 dual H-bridge modules (TB6612-style pinout: AIN2, AIN1, STBY, BIN1, BIN2 / VM, AO1, AO2, BO2, BO1), one bridge per solenoid: 14 bridges for 13 solenoids, one spare. Connected with Dupont jumper wires; the solenoid ribbon cable lands on a Deek-Robot Nano terminal adapter used as a screw-terminal block. The DRV8833 is rated 10.8 V (absolute maximum 11.8 V) and 1.5 A per bridge: the 12 V supply and the 1.7 A solenoids are beyond both. |
+| Power | The solenoids need 12 V, as in 2024. Below that the strikes are too weak to sound the bells (seen on 2026-11-29). The solenoid supply measured 13 V at the driver outputs with no coil drawing current. The ESP32 and the solenoid supply must share a ground: a missing ground link silenced two bells in November 2026. The 12 V comes from a USB-C PD power bank, an AMEGAT PBQ2610 (140 W USB PD 3.1, up to 60 W at 12 V, 27,600 mAh), through a USB-C PD trigger that asks it for 12 V and ends in a DC barrel plug (centre positive). A step-down converter module (marked V1426-1420; 5 to 30 V in, fixed 5 V out, 3 A maximum) makes the 5 V for the ESP32 from it. |
 
 Wiring, as the firmware expects it:
 
-| Shift register | Data | Clock | Latch | Outputs |
-|---|---|---|---|---|
-| SN1 | GPIO 35 | GPIO 36 | GPIO 37 | bit 0 to bit 7 = C4, C#4, D4, D#4, E4, F4, F#4, G4 |
-| SN2 | GPIO 38 | GPIO 39 | GPIO 40 | bit 0 to bit 4 = G#4, A4, A#4, B4, C5 |
+| Bell | C4 | C#4 | D4 | D#4 | E4 | F4 | F#4 | G4 | G#4 | A4 | A#4 | B4 | C5 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GPIO | 4 | 5 | 6 | 7 | 13 | 16 | 17 | 8 | 42 | 9 | 10 | 11 | 12 |
 
-A high output energises the solenoid. The whole circuit (driver modules, solenoid wiring, power rails) is described in [circuit.md](circuit.md).
+GPIO 41 is the drivers' STBY line (high = awake), with a 10 kΩ resistor to ground.
+
+A high output energises the solenoid. The whole circuit (driver modules, solenoid wiring, power rails) is described in [circuit.md](circuit.md). A PCB is drawn in [pcb/](pcb/README.md), for the earlier circuit with shift registers: it is not built and has to be redrawn.
 
 ## Build and flash
 
@@ -46,7 +47,7 @@ With two boards around, upload by the board's serial number rather than `/dev/tt
 
 ## Web control
 
-On the home WiFi the carillon answers at **http://carillon.local/** (or its address on the network). The page shows the tune playing with its progress, the next tune and when it starts, and the playlist with what has been played in the current round. Tap a tune to play it now. It also has Stop, Next tune, auto play on or off, the interval and the volume level (light, soft or loud, from the next tune on). The **Light strength** row adds 0, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 1.5 or 2 ms to every light strike, from the next strike on. Light is calibrated at the very edge of ringing and that edge moves (thresholds drifted up to 1 ms within an hour during calibration; room temperature, the supply and bells shifting all move it), so when a bell goes quiet on light after a while, raise it a step instead of recalibrating. These four settings are kept across power cuts.
+On the home WiFi the carillon answers at **http://carillon.local/** (or its address on the network). The page shows the tune playing with its progress, the next tune and when it starts, and the playlist with what has been played in the current round. Tap a tune to play it now. It also has Stop, Next tune, auto play on or off, the interval and the volume level (light, soft or loud, from the next tune on). The **Light strength** row adds 0, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 1.5 or 2 ms to every light strike, or takes 0.5, 1, 1.5 or 2 ms off it, from the next strike on. Light is calibrated at the very edge of ringing and that edge moves (thresholds drifted up to 1 ms within an hour during calibration; room temperature, the supply and bells shifting all move it), so when a bell goes quiet on light after a while, raise it a step instead of recalibrating, and lower it when the strikes have become too strong. In the **Bell test** card, tapping a bell strikes it, and −0.1 and +0.1 then shorten or lengthen that one bell's strike at the level chosen there, a tenth of a millisecond at a time (up to 3 ms either way); the page shows the resulting pulse. These settings and the per-bell changes are kept on the board across power cuts and firmware updates. To make a per-bell change permanent in the code, add it to `pulseUs` in `carillon.ino` and put the bell back to 0 on the page.
 
 The **Bell test** card helps find a bell that does not ring: tap one of the 13 bells (C4 to C5, numbered 1 to 13) to strike it once with its calibrated pulse, or play the chromatic scale, up and down at half a second per bell, which lights each bell on the page as it is struck. It has its own light, soft or loud choice, and neither counts as a tune played nor moves the schedule.
 

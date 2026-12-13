@@ -3,9 +3,11 @@
 Signal path for one bell:
 
 ```
-ESP32 GPIO ──> 74HC595 output ──> DRV8833 input (xIN2) ──> DRV8833 output (xO2) ──> solenoid ──> GND
-   3.3 V           (SN1, SN2)        (D1 to D7)                 12 V while on
+ESP32 GPIO ──> DRV8833 input (xIN2) ──> DRV8833 output (xO2) ──> solenoid ──> GND
+   3.3 V           (D1 to D7)                12 V while on
 ```
+
+The machine was rewired this way on 2026-12-05 and 2026-12-06. Until then two 74HC595 shift registers sat between the ESP32 and the drivers; see [Before the rewiring](#before-the-rewiring). The whole wiring was redone on 2026-12-06, one bell at a time.
 
 ## Board
 
@@ -15,60 +17,33 @@ ESP32 GPIO ──> 74HC595 output ──> DRV8833 input (xIN2) ──> DRV8833 o
 
 
 
-                    D1   SN2   SN1  D5
+                    D1              D5
 
 ESP32               D2      D4      D6
 
                     D3              D7
 ```
 
-- **ESP32**: ESP32-S3 board (DevKitC-1 type), programmed and powered through its USB port.
-- **SN1, SN2**: 74HC595 shift registers.
+- **ESP32**: ESP32-S3 board (DevKitC-1 type), programmed through its USB port.
 - **D1 to D7**: red DRV8833 dual H-bridge modules, two channels each (A and B).
 - **S1 to S13**: the 13 solenoid connections.
+- The two 74HC595 between D1 and D5 are no longer connected to anything.
 
-## ESP32 to shift registers
+## ESP32 pins
 
-From the firmware (`carillon.ino`):
+From the firmware (`NOTE_PINS` and `DRIVERS_AWAKE_PIN` in `carillon.ino`):
 
-| Signal        | 595 pin | SN1      | SN2       |
-|---------------|---------|----------|-----------|
-| Data (SER)    | 14      | GPIO 35  | GPIO 38   |
-| Clock (SRCLK) | 11      | GPIO 36  | GPIO 39   |
-| Latch (RCLK)  | 12      | GPIO 37  | GPIO 40   |
-| Outputs used  |         | QA to QH | QA to QE  |
-| Bells         |         | C4 to G4 | G#4 to C5 |
+| Bell | C4 | C#4 | D4 | D#4 | E4 | F4 | F#4 | G4 | G#4 | A4 | A#4 | B4 | C5 |
+|------|----|-----|----|-----|----|----|-----|----|-----|----|-----|----|----|
+| GPIO | 4  | 5   | 6  | 7   | 13 | 16 | 17  | 8  | 42  | 9  | 10  | 11 | 12 |
 
-The two registers are not chained: each has its own data, clock and latch lines, and QH' (pin 9) is unused. The firmware shifts the most significant bit first, so bit 0 lands on QA. A high output strikes the bell.
+GPIO 41 drives the STBY pin of every driver module (high = awake).
 
-## 74HC595
-
-```
-                    74HC595  (DIP-16, top view)
-
-                         +----\_/----+
-   C#4      QB  (Q1)  1 -|           |- 16  VCC
-   D4       QC  (Q2)  2 -|           |- 15  QA  (Q0)       C4
-   D#4      QD  (Q3)  3 -|           |- 14  SER (DS)       data   <- GPIO 35
-   E4       QE  (Q4)  4 -|           |- 13  /OE            output enable, low = outputs on
-   F4       QF  (Q5)  5 -|           |- 12  RCLK (STCP)    latch  <- GPIO 37
-   F#4      QG  (Q6)  6 -|           |- 11  SRCLK (SHCP)   clock  <- GPIO 36
-   G4       QH  (Q7)  7 -|           |- 10  /SRCLR (/MR)   clear, low = clear; normally tied to VCC
-            GND       8 -|           |-  9  QH' (Q7S)      serial out, for chaining a second 595
-                         +-----------+
-```
-
-Labels are for SN1. SN2 is the same chip on GPIO 38 (data), 39 (clock) and 40 (latch), with G#4, A4, A#4, B4 and C5 on QA to QE.
-
-Fixed pins, as found on the board (2026-12-05):
-
-- /OE (13) to GND: outputs always enabled.
-- /SRCLR (10) to 3.3 V: never cleared.
-- VCC (16) to the 3.3 V rail (its own converter), the same level as the ESP32's data, clock and latch lines. In 2024 the Arduino Nano supplied 5 V, with 5 V signals.
+A high level on a bell's pin strikes the bell. These pins were chosen from the ESP32-S3 datasheet (v2.2, tables 2-1 and 2-2): none sets the boot mode, has a pull-up at reset or gives a high pulse at power-up. For more outputs, the free pins of the same kind are GPIO 1, 2, 14, 21, 35 to 38, 40 and 47. GPIO 15 carried E4 until 2026-12-06, when it stopped driving its bell (both wires and the driver channel tested good by swapping); E4 moved to GPIO 13. To keep off solenoid drivers: 18 (high pulse at power-up), 39 (pull-up at reset), 48 (the board's RGB LED on some boards), 0, 3, 45 and 46 (boot mode), 19 and 20 (USB), 43 and 44 (serial port).
 
 ## DRV8833 modules
 
-Pin order from the module symbol in the 2024 KiCad schematic:
+Pin order as printed on the modules (photo of 2026-12-06), VM corner at the top right:
 
 ```
                   +-----------+
@@ -77,8 +52,8 @@ Pin order from the module symbol in the 2024 KiCad schematic:
           AIN1  --|           |--  GND
           STBY  --|           |--  AO1
           BIN1  --|           |--  AO2
-          BIN2  --|           |--  BO1
-            NC  --|           |--  BO2
+          BIN2  --|           |--  BO2
+            NC  --|           |--  BO1
            GND  --|           |--  GND
                   +-----------+
 ```
@@ -92,42 +67,58 @@ Each channel is an H-bridge, made to drive a motor both ways. A solenoid only pu
 | high | low  | 12 V | 0 V         |
 | high | high | 0 V  | 0 V (brake) |
 
-- **AIN1 and BIN1 are tied to GND**, so only the first two rows can happen. The shift register output on AIN2 (or BIN2) then switches AO2 (or BO2) between off and 12 V: a plain on/off switch, with the coil wired from AO2 (or BO2) to GND (checked: every solenoid's second wire goes to GND). AO1 and BO1 are unused. Grounding the unused input is required: if it were high, xO2 could never reach 12 V.
-- **STBY** puts the whole module to sleep when low. It is tied to the 3.3 V rail on every module, so the drivers are always awake. In 2024 the Nano drove it (pin D9).
-- **Nothing holds the solenoids off before the firmware runs.** A 74HC595's outputs come up in an undefined state at power-on, and with /OE at GND and STBY at 3.3 V they reach the drivers. The firmware writes zeros at the start of `setup()`, a fraction of a second after power-on: if the 12 V is already there, the solenoids whose outputs came up high pull in until then. Seen on the machine: at boot, solenoids strike once (2026-12-05). In 2024, STBY on a Nano pin could cover this. For the PCB: a resistor holding /OE high (outputs off) or STBY low until the firmware enables them.
-- **VM** takes the 12 V supply. The DRV8833 is rated 10.8 V (absolute maximum 11.8 V) and 1.5 A per channel; the supply (13 V measured with no load) and the solenoids (about 1.8 A) are beyond both.
+- **AIN1 and BIN1 must be low**, so that only the first two rows can happen: tie them to GND. The ESP32 pin on AIN2 (or BIN2) then switches AO2 (or BO2) between off and 12 V: a plain on/off switch, with the coil wired from AO2 (or BO2) to GND. AO1 and BO1 are unused. The two outputs of one channel can never be at 12 V together, which is why a channel drives one bell and not two.
+- **STBY** puts the whole module to sleep when low: its outputs are off whatever its inputs do. The STBY pins of all the modules are joined on one rail, with a 10 kΩ resistor from the rail to GND and the rail on GPIO 41. The resistor keeps the drivers asleep from power-on, during a reset and while the ESP32 is being flashed; the firmware raises GPIO 41 in `setup()`, once every bell pin is low.
+- **Never tie STBY high permanently.** Until the firmware runs, nothing drives the bell pins, and a driver that is awake with a floating input can switch its solenoid on. On 2026-12-06 a module wired alone with STBY on 3.3 V burned while the ESP32 was booting. With all seven modules wired that way (2026-12-05), the bells only rang at every start.
+- **VM** takes the 12 V supply. The DRV8833 is rated 10.8 V (absolute maximum 11.8 V) and 1.5 A per channel; the supply (13 V measured with no load) and the solenoids (about 1.8 A) are beyond both. It has stood weeks of 8 ms strikes; the one module that burned was awake with a floating input (see STBY above).
 
 ## Solenoids
 
-Driver outputs and bells as found on the machine (2026-12-05). The other two columns follow from them: the firmware sets SN1 QA to strike C4 (and so on, see above), and with xIN1 grounded only xIN2 can switch xO2.
+| Solenoid | Bell | GPIO | Driver input | Driver output |
+|----------|------|------|--------------|---------------|
+| S1       | C4   | 4    | D7.AIN2      | D7.AO2        |
+| S2       | C#4  | 5    | D7.BIN2      | D7.BO2        |
+| S3       | D4   | 6    | D4.AIN2      | D4.AO2        |
+| S4       | D#4  | 7    | D6.BIN2      | D6.BO2        |
+| S5       | E4   | 13   | D5.AIN2      | D5.AO2        |
+| S6       | F4   | 16   | D5.BIN2      | D5.BO2        |
+| S7       | F#4  | 17   | D3.AIN2      | D3.AO2        |
+| S8       | G4   | 8    | D3.BIN2      | D3.BO2        |
+| S9       | G#4  | 42   | D1.BIN2      | D1.BO2        |
+| S10      | A4   | 9    | D1.AIN2      | D1.AO2        |
+| S11      | A#4  | 10   | D2.AIN2      | D2.AO2        |
+| S12      | B4   | 11   | D2.BIN2      | D2.BO2        |
+| S13      | C5   | 12   | D6.AIN2      | D6.AO2        |
+| (spare)  |      |      | D4.BIN2      | D4.BO2        |
 
-| Solenoid | Driver output | Driver input | Shift register output | Bell |
-|----------|---------------|--------------|-----------------------|------|
-| S1       | D7.AO2        | D7.AIN2      | SN1 QA (pin 15)       | C4   |
-| S2       | D7.BO2        | D7.BIN2      | SN1 QB (pin 1)        | C#4  |
-| S3       | D6.AO2        | D6.AIN2      | SN1 QC (pin 2)        | D4   |
-| S4       | D6.BO2        | D6.BIN2      | SN1 QD (pin 3)        | D#4  |
-| S5       | D5.AO2        | D5.AIN2      | SN1 QE (pin 4)        | E4   |
-| S6       | D5.BO2        | D5.BIN2      | SN1 QF (pin 5)        | F4   |
-| S7       | D4.AO2        | D4.AIN2      | SN1 QG (pin 6)        | F#4  |
-| S8       | D4.BO2        | D4.BIN2      | SN1 QH (pin 7)        | G4   |
-| S9       | D1.AO2        | D1.AIN2      | SN2 QA (pin 15)       | G#4  |
-| S10      | D1.BO2        | D1.BIN2      | SN2 QB (pin 1)        | A4   |
-| S11      | D2.AO2        | D2.AIN2      | SN2 QC (pin 2)        | A#4  |
-| S12      | D2.BO2        | D2.BIN2      | SN2 QD (pin 3)        | B4   |
-| S13      | D3.AO2        | D3.AIN2      | SN2 QE (pin 4)        | C5   |
-| (spare)  | D3.BO1, BO2   |              |                       |      |
+GPIO 41 goes to the STBY rail (every module's STBY, 10 kΩ to GND).
+
+The module D1 was replaced on 2026-12-13: the A channel of the old one was dead (found by swapping its input wires, then its output wires, with the B channel). G#4 and A4 exchanged channels during that test and stayed that way. The ESP32 board was replaced the same day by an identical one; the first stopped starting on 2026-12-06 during the rewiring, cause not found.
+
+Every solenoid's second wire goes to GND. Any channel can take any bell: the firmware only knows the GPIO of each bell. The module D4, alone in the middle of the board, has one bell (the note D4).
 
 ## Power
 
 ```
 AMEGAT PBQ2610 --USB-C--> PD trigger, 12 V --barrel plug--> centre (+) : VM on D1 to D7
-                                                                       : converter V1426-1420 --> 5 V rail
-                                                                       : converter V1426-1420 --> 3.3 V rail
-                                                            sleeve (-) : GND, common with the ESP32 and SN1/SN2
+                                                                       : converter V1426-1420 --> 5 V --> ESP32 5V pin
+                                                            sleeve (-) : GND, common with the ESP32 and the drivers
 ```
 
 - **12 V**: from a USB-C PD power bank, AMEGAT PBQ2610: 140 W (USB PD 3.1), 27,600 mAh (102 Wh), two USB-C ports and one USB-A, 140 W shared across the ports. A power bank gives 5 V until the device asks for more: a USB-C PD trigger (a "PD shim" ending in a DC barrel plug, centre positive) asks it for 12 V. + to VM on every module; - to the common GND. It gives up to 60 W at 12 V, so 5 A. One solenoid draws about 1.8 A: two at once fit within 5 A, three (about 5.4 A) slightly exceed it for the length of a pulse.
-- **5 V and 3.3 V rails**: made from the 12 V by two step-down (buck) converter modules marked V1426-1420, sold on AliExpress as "DC-DC Buck Power Supply Module 5V-30V To 3.3V 5V 9V 12V 3A" (brand Shunmaii), one fixed at 3.3 V and one at 5 V. Seller's specs: input 5 to 30 V (preferably below 28 V), 3 A maximum (1.6 to 1.8 A without a heat sink), up to 96 % efficiency, ripple under 30 mV, output within ±0.1 V. The shift registers' VCC and /SRCLR are on the 3.3 V rail, straight from its converter, not on the ESP32 board's 3V3 pin, and so are the drivers' STBY pins.
+- **5 V**: made from the 12 V by a step-down (buck) converter module marked V1426-1420, sold on AliExpress as "DC-DC Buck Power Supply Module 5V-30V To 3.3V 5V 9V 12V 3A" (brand Shunmaii). Seller's specs: input 5 to 30 V (preferably below 28 V), 3 A maximum (1.6 to 1.8 A without a heat sink), up to 96 % efficiency, ripple under 30 mV, output within ±0.1 V. A second module of the same kind, fixed at 3.3 V, fed the shift registers and STBY until the rewiring; nothing needs a 3.3 V rail any more.
 - **ESP32**: from the 5 V rail, on its 5V pin, which feeds the board's own 3.3 V regulator. Espressif's guide for this board lists USB, the 5V pin and the 3V3 pin as mutually exclusive ways to power it: when the USB port is plugged into a computer to flash it, the computer's 5 V and the 5 V rail meet on the board.
-- **Common ground**: the 12 V minus, the ESP32 GND and the shift registers' GND must be joined. A missing link once left the shift registers at 2.3 V and silenced two bells.
+- **Common ground**: the 12 V minus, the converter's output minus, the ESP32 GND and the drivers' GND must be joined. A missing link silenced two bells in November 2026. On 2026-12-05, pulling the shift registers' wires also cut the ESP32 off from the 5 V rail (it only started on USB); which wire did it was not identified, a ground running through the registers' wiring being the likely one.
+- **With nothing drawing from the 12 V, the power bank pulses.** Seen on 2026-12-05 while the ESP32 ran from USB only: about 10 W for an instant, roughly once a second, then 0. Probably the power bank switching its output off and on for lack of load; not checked.
+
+## WiFi
+
+The firmware sets the transmit power to 8.5 dBm (`web.ino`). At the default 20 dBm, once 13 wires were plugged into the ESP32's header (2026-12-05), the board heard the home network at -60 dBm but could not join it, or joined and lost 75 to 95 % of the packets; at 8.5 dBm it joined within two seconds. A fresh radio calibration changed nothing. The cause was not found: the wires next to the antenna are the first suspect, so lead them away from the antenna end of the board.
+
+## Before the rewiring
+
+Until 2026-12-05, and for the calibration of 2026-11-29, the ESP32 drove two 74HC595 shift registers (SN1 on GPIO 35, 36 and 37 for data, clock and latch, with C4 to G4 on QA to QH; SN2 on GPIO 38, 39 and 40, with G#4 to C5 on QA to QE), and each register output went to a driver's xIN2. The registers ran on a 3.3 V rail from its own converter, with /OE at GND and /SRCLR at 3.3 V, and STBY was on the same rail. A 74HC595's outputs come up in an undefined state at power-on, so some solenoids struck once at every start. F#4 and G4 were then on D4 and C5 on D3. The last commit with that firmware is `fd85d1a`.
+
+## PCB
+
+A carrier board is drawn in [pcb/](pcb/README.md) (KiCad schematic and board, not built). **It was drawn for the circuit with shift registers and does not match the machine any more**: it has to be redrawn for the direct wiring and the STBY rail, and its driver footprint has BO1 and BO2 the wrong way round.

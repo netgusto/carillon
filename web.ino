@@ -174,6 +174,10 @@ void networkTask(void *) {
   WiFi.setHostname(HOSTNAME);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // power saving delays answers by up to a third of a second
+  // At full power (20 dBm) the router did not understand the board once 13 wires were plugged
+  // into its header (2026-12-05): it heard the network at -60 dBm but could not join. At 8.5 dBm
+  // it joins at once.
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
   bool savedNetwork = hasSavedNetwork();
   if (savedNetwork) {
     WiFi.begin();
@@ -324,6 +328,15 @@ esp_err_t tunesHandler(httpd_req_t *req) {
   for (int i = 0; i < SCORE_COUNT; i++) {
     s += (i ? "," : "") + String(scoreDurationMs[i]);
   }
+  // The calibrated pulse of every bell at every level, in microseconds (before trim and light strength)
+  s += "],\"trimMax\":" + String(TRIM_MAX) + ",\"pulses\":[";
+  for (int lv = 0; lv < LEVEL_COUNT; lv++) {
+    s += lv ? ",[" : "[";
+    for (int b = 0; b < 13; b++) {
+      s += (b ? "," : "") + String(calibration[lv].pulseUs[b]);
+    }
+    s += "]";
+  }
   return sendJson(req, s + "]}");
 }
 
@@ -346,6 +359,15 @@ esp_err_t stateHandler(httpd_req_t *req) {
   String s = "{\"tune\":" + String((int)st.tune) + ",\"elapsed\":" + String(elapsed) + ",\"duration\":" + String(st.tuneDurationMs);
   s += ",\"level\":" + String((int)st.level) + ",\"lightBoost\":" + String((int)st.lightBoostUs) + ",\"auto\":" + (st.autoPlay ? "true" : "false");
   s += ",\"interval\":" + String(st.intervalMs / 1000) + ",\"nextIn\":" + String(nextIn);
+  s += ",\"trim\":[";  // tenths of a millisecond, per level and bell
+  for (int lv = 0; lv < LEVEL_COUNT; lv++) {
+    s += lv ? ",[" : "[";
+    for (int b = 0; b < 13; b++) {
+      s += (b ? "," : "") + String((int)st.trim[lv][b]);
+    }
+    s += "]";
+  }
+  s += "]";
   s += ",\"next\":" + String(st.deck[st.deckPos]) + ",\"pos\":" + String(st.deckPos) + ",\"deck\":[";
   for (int i = 0; i < SCORE_COUNT; i++) {
     s += (i ? "," : "") + String(st.deck[i]);
@@ -378,8 +400,10 @@ esp_err_t stateHandler(httpd_req_t *req) {
 }
 
 // /api/play?tune=N, /api/stop, /api/next,
-// /api/settings?auto=0|1&interval=SECONDS&level=0..2&lightBoost=US (one of LIGHT_BOOSTS_US),
-// /api/test/scale?level=0..2, /api/test/bell?bell=0..12&level=0..2
+// /api/settings?auto=0|1&interval=SECONDS&level=0..2&lightBoost=US (one of LIGHT_OFFSETS_US, may be negative),
+// /api/test/scale?level=0..2, /api/test/bell?bell=0..12&level=0..2,
+// /api/trim?bell=0..12&level=0..2&v=TENTHS (-TRIM_MAX..TRIM_MAX, tenths of a millisecond),
+// /api/trim?reset=1 (every trim back to 0, once they have been added to pulseUs in the code)
 esp_err_t commandHandler(httpd_req_t *req) {
   char query[96] = "", value[16];
   httpd_req_get_url_query_str(req, query, sizeof query);
@@ -396,6 +420,16 @@ esp_err_t commandHandler(httpd_req_t *req) {
     ok = httpd_query_key_value(query, "bell", value, sizeof value) == ESP_OK &&
          httpd_query_key_value(query, "level", level, sizeof level) == ESP_OK &&
          sendCommand(CMD_BELL, atoi(value) + 16 * atoi(level));
+  } else if (what == CMD_TRIM && httpd_query_key_value(query, "reset", value, sizeof value) == ESP_OK) {
+    ok = sendCommand(CMD_TRIM, -1);
+  } else if (what == CMD_TRIM) {
+    char level[8], v[8];
+    ok = httpd_query_key_value(query, "bell", value, sizeof value) == ESP_OK &&
+         httpd_query_key_value(query, "level", level, sizeof level) == ESP_OK &&
+         httpd_query_key_value(query, "v", v, sizeof v) == ESP_OK;
+    int bell = atoi(value), lv = atoi(level), trim = atoi(v);
+    ok = ok && bell >= 0 && bell < 13 && lv >= 0 && lv < LEVEL_COUNT && trim >= -TRIM_MAX && trim <= TRIM_MAX &&
+         sendCommand(CMD_TRIM, bell + 16 * lv + 256 * (trim + TRIM_MAX));
   } else {
     if (httpd_query_key_value(query, "auto", value, sizeof value) == ESP_OK) {
       ok &= sendCommand(CMD_AUTO, atoi(value));
@@ -497,6 +531,7 @@ void startHttpServer() {
     addRoute("/api/settings", HTTP_POST, commandHandler, CMD_AUTO);
     addRoute("/api/test/scale", HTTP_POST, commandHandler, CMD_SCALE);
     addRoute("/api/test/bell", HTTP_POST, commandHandler, CMD_BELL);
+    addRoute("/api/trim", HTTP_POST, commandHandler, CMD_TRIM);
     addRoute("/api/scan", HTTP_GET, scanHandler);
     addRoute("/api/join", HTTP_POST, joinHandler);
     addRoute("/*", HTTP_GET, otherHandler);

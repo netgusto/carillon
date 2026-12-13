@@ -39,9 +39,12 @@ button{cursor:pointer}
 .set:first-child{border-top:0;padding-top:0}.set:last-child{padding-bottom:0}
 .set span{font-weight:550}
 .set.wrap{flex-wrap:wrap}
-.boost{display:grid;grid-template-columns:repeat(9,1fr);width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.boost button{border:0;background:transparent;padding:8px 0;font-size:13px;font-variant-numeric:tabular-nums}
+.boost{display:grid;grid-template-columns:repeat(36,1fr);width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.boost button{grid-column:span 4;border:0;background:transparent;padding:8px 0;font-size:13px;font-variant-numeric:tabular-nums}
 .boost button+button{border-left:1px solid var(--line)}
+.boost .neg{grid-column:span 9}
+.boost .neg~button:not(.neg){border-top:1px solid var(--line)}
+.boost .zero{border-left:0}
 .boost button.on{background:var(--acc);color:var(--card);font-weight:600}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-shrink:0}
 .seg button{border:0;background:transparent;padding:7px 13px;font-size:14px}
@@ -72,6 +75,12 @@ li.done .t{color:var(--mute);padding:0}
 .bells button.hit small{color:var(--card)}
 .bells button:disabled{opacity:.35}
 .hint{font-size:13px;color:var(--mute);margin:10px 2px 0}
+.trim{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 2px;font-size:14px}
+.trim b{font-weight:600}
+.trim span{white-space:nowrap}
+.trim .seg button{min-width:46px;font-variant-numeric:tabular-nums}
+.trim .seg button:disabled{opacity:.35}
+.bells button.sel{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 .seg.small button{padding:4px 9px;font-size:12px;letter-spacing:0;text-transform:none}
 footer{font-size:12px;color:var(--mute);text-align:center;line-height:1.8;margin-top:18px}
 </style>
@@ -108,14 +117,15 @@ footer{font-size:12px;color:var(--mute);text-align:center;line-height:1.8;margin
   <div class="set"><span>Auto play</span><div class="seg" id="auto"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
   <div class="set"><span>Every</span><select id="interval"></select></div>
   <div class="set"><span>Volume<small class="sub">from the next tune</small></span><div class="seg" id="level"><button data-v="0">Light</button><button data-v="1">Soft</button><button data-v="2">Loud</button></div></div>
-  <div class="set wrap"><span>Light strength<small class="sub">ms added to every light strike, from the next one</small></span><div class="boost" id="boost"><button data-v="0">Light</button><button data-v="100">+0.1</button><button data-v="200">+0.2</button><button data-v="300">+0.3</button><button data-v="400">+0.4</button><button data-v="500">+0.5</button><button data-v="1000">+1</button><button data-v="1500">+1.5</button><button data-v="2000">+2</button></div></div>
+  <div class="set wrap"><span>Light strength<small class="sub">ms added to or taken off every light strike, from the next one</small></span><div class="boost" id="boost"><button class="neg" data-v="-2000">−2</button><button class="neg" data-v="-1500">−1.5</button><button class="neg" data-v="-1000">−1</button><button class="neg" data-v="-500">−0.5</button><button class="zero" data-v="0">0</button><button data-v="100">+0.1</button><button data-v="200">+0.2</button><button data-v="300">+0.3</button><button data-v="400">+0.4</button><button data-v="500">+0.5</button><button data-v="1000">+1</button><button data-v="1500">+1.5</button><button data-v="2000">+2</button></div></div>
 </section>
 
 <section class="card">
   <div class="label"><span>Bell test</span><div class="seg small" id="tlevel"><button data-v="0">Light</button><button data-v="1">Soft</button><button data-v="2">Loud</button></div></div>
   <div class="bells" id="bells"></div>
+  <div class="trim" id="trim" hidden><span id="trimtxt"></span><div class="seg small"><button id="trimdn">−0.1</button><button id="trimzero">0</button><button id="trimup">+0.1</button></div></div>
   <div class="row"><button class="btn" id="scale">Play chromatic scale</button></div>
-  <p class="hint">Tap a bell to strike it once. The scale goes up and down, half a second per bell, and lights each bell as it is struck: a lit bell you do not hear is the one to check.</p>
+  <p class="hint">Tap a bell to strike it once. Then −0.1 and +0.1 shorten or lengthen that bell's strike at this level by a tenth of a millisecond and strike it again; the middle button shows the change and puts it back to 0. The changes are kept on the carillon. The scale goes up and down, half a second per bell, and lights each bell as it is struck: a lit bell you do not hear is the one to check.</p>
 </section>
 
 <section class="card">
@@ -128,11 +138,11 @@ footer{font-size:12px;color:var(--mute);text-align:center;line-height:1.8;margin
 <script>
 const $ = id => document.getElementById(id);
 const LEVELS = ['Light', 'Soft', 'Loud'];
-const levelName = (lv, boost) => LEVELS[lv] + (lv === 0 && boost ? ' +' + boost / 1000 + ' ms' : '');
+const levelName = (lv, boost) => LEVELS[lv] + (lv === 0 && boost ? (boost > 0 ? ' +' : ' −') + Math.abs(boost) / 1000 + ' ms' : '');
 const INTERVALS = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60];
 const BELLS = ['C4', 'C#4', 'D4', 'D#4', 'E4', 'F4', 'F#4', 'G4', 'G#4', 'A4', 'A#4', 'B4', 'C5'];
 const SCALE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
-let T = [], D = [], S = null, at = 0, scanShown = false, scaleTune = -1, scaleStep = 500, testLevel = null;
+let T = [], D = [], S = null, at = 0, scanShown = false, scaleTune = -1, scaleStep = 500, testLevel = null, P = null, trimMax = 30, sel = -1;
 const title = i => i === scaleTune ? 'Chromatic scale' : T[i];
 
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -155,13 +165,42 @@ function hit(b, ms) {
   clearTimeout(el.t);
   el.t = setTimeout(() => el.classList.remove('hit'), ms);
 }
-function showTestLevel() { for (const b of $('tlevel').children) b.className = b.dataset.v == testLevel ? 'on' : ''; }
+function showTestLevel() { for (const b of $('tlevel').children) b.className = b.dataset.v == testLevel ? 'on' : ''; showTrim(); }
+const signed = t => (t > 0 ? '+' : t < 0 ? '−' : '') + Math.abs(t) / 10;
+function strike(i) { hit(i, 350); return req('/api/test/bell?bell=' + i + '&level=' + testLevel, { method: 'POST' }).catch(() => {}); }
+// The bell being tuned and the trims of every bell at the test level
+function showTrim() {
+  if (!S || !P || testLevel === null) return;
+  const trims = S.trim[testLevel], playing = S.tune >= 0;
+  [...$('bells').children].forEach((b, i) => {
+    b.classList.toggle('sel', i === sel);
+    b.lastChild.textContent = (i + 1) + (trims[i] ? ' ' + signed(trims[i]) : '');
+  });
+  $('trim').hidden = sel < 0;
+  if (sel < 0) return;
+  const t = trims[sel];
+  const own = P[testLevel][sel] + 100 * t, ls = testLevel === 0 ? S.lightBoost : 0;  // microseconds
+  $('trimtxt').innerHTML = '<b>' + BELLS[sel] + '</b> ' + LEVELS[testLevel].toLowerCase() + ': ' + (own / 1000).toFixed(1) +
+    (ls ? (ls > 0 ? ' + ' : ' − ') + Math.abs(ls) / 1000 + ' = ' + ((own + ls) / 1000).toFixed(1) : '') + ' ms';
+  $('trimzero').textContent = t ? signed(t) : '0';
+  $('trimdn').disabled = playing || t <= -trimMax;
+  $('trimup').disabled = playing || t >= trimMax;
+  $('trimzero').disabled = playing || !t;
+}
+function setTrim(t) {
+  if (sel < 0 || !S) return;
+  t = Math.max(-trimMax, Math.min(trimMax, t));
+  const b = sel;
+  S.trim[testLevel][b] = t;
+  showTrim();
+  req('/api/trim?bell=' + b + '&level=' + testLevel + '&v=' + t, { method: 'POST' }).then(() => strike(b)).catch(() => {}).then(() => setTimeout(poll, 120));
+}
 function build() {
   BELLS.forEach((name, i) => {
     const b = document.createElement('button');
     b.innerHTML = name + '<small>' + (i + 1) + '</small>';
     if (name.includes('#')) b.className = 'sharp';
-    b.onclick = () => { hit(i, 350); req('/api/test/bell?bell=' + i + '&level=' + testLevel, { method: 'POST' }).catch(() => {}); };
+    b.onclick = () => { sel = i; showTrim(); strike(i); };
     $('bells').appendChild(b);
   });
   INTERVALS.forEach(m => { const o = document.createElement('option'); o.value = m * 60; o.textContent = m + ' min'; $('interval').appendChild(o); });
@@ -184,12 +223,13 @@ function render() {
   $('title').textContent = playing ? title(s.tune) : T[s.next];
   if (testLevel === null) { testLevel = s.level; showTestLevel(); }
   for (const b of $('bells').children) b.disabled = playing;
+  showTrim();
   $('scale').textContent = s.tune === scaleTune ? 'Stop the scale' : 'Play chromatic scale';
   $('stop').disabled = !playing;
   $('go').textContent = playing ? 'Next tune' : 'Play now';
   for (const b of $('auto').children) b.className = (b.dataset.v == 1) == s.auto ? 'on' : '';
   for (const b of $('level').children) b.className = b.dataset.v == s.level ? 'on' : '';
-  for (const b of $('boost').children) b.className = b.dataset.v == s.lightBoost ? 'on' : '';
+  for (const b of $('boost').children) b.classList.toggle('on', b.dataset.v == s.lightBoost);
   if (document.activeElement !== $('interval')) $('interval').value = s.interval;
 
   const played = new Set(s.deck.slice(0, s.pos));
@@ -279,6 +319,9 @@ $('join').onclick = () => {
 
 $('stop').onclick = () => cmd('/api/stop');
 $('tlevel').onclick = e => { if (e.target.dataset.v) { testLevel = +e.target.dataset.v; showTestLevel(); } };
+$('trimdn').onclick = () => setTrim(S.trim[testLevel][sel] - 1);
+$('trimup').onclick = () => setTrim(S.trim[testLevel][sel] + 1);
+$('trimzero').onclick = () => setTrim(0);
 $('scale').onclick = () => { tick.step = -1; cmd(S && S.tune === scaleTune ? '/api/stop' : '/api/test/scale?level=' + testLevel); };
 $('go').onclick = () => cmd('/api/next');  // idle: play the next tune now; playing: skip to it
 $('auto').onclick = e => { if (e.target.dataset.v) cmd('/api/settings?auto=' + e.target.dataset.v); };
@@ -286,7 +329,7 @@ $('level').onclick = e => { if (e.target.dataset.v) cmd('/api/settings?level=' +
 $('boost').onclick = e => { if (e.target.dataset.v) cmd('/api/settings?lightBoost=' + e.target.dataset.v); };
 $('interval').onchange = e => cmd('/api/settings?interval=' + e.target.value);
 
-function load() { req('/api/tunes').then(r => { T = r.titles; D = r.durations; scaleTune = r.scaleTune; scaleStep = r.scaleStepMs; build(); poll(); }).catch(() => { online(false); setTimeout(load, 2000); }); }
+function load() { req('/api/tunes').then(r => { T = r.titles; D = r.durations; scaleTune = r.scaleTune; scaleStep = r.scaleStepMs; P = r.pulses; trimMax = r.trimMax; build(); poll(); }).catch(() => { online(false); setTimeout(load, 2000); }); }
 load();
 setInterval(() => { if (!document.hidden) poll(); }, 1000);
 setInterval(tick, 250);
