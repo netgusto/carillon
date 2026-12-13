@@ -1,0 +1,3 @@
+#!/bin/sh
+# Run a script with the Python of the KiCad Flatpak (it has pcbnew and numpy).
+exec flatpak run --command=python3 --env=KICAD_FP_DIR=/app/extensions/Library/Footprints/footprints org.kicad.KiCad "$@"
