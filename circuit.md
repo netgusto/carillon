@@ -35,11 +35,13 @@ From the firmware (`NOTE_PINS` and `DRIVERS_AWAKE_PIN` in `carillon.ino`):
 
 | Bell | C4 | C#4 | D4 | D#4 | E4 | F4 | F#4 | G4 | G#4 | A4 | A#4 | B4 | C5 |
 |------|----|-----|----|-----|----|----|-----|----|-----|----|-----|----|----|
-| GPIO | 4  | 5   | 6  | 7   | 13 | 16 | 17  | 8  | 42  | 9  | 10  | 11 | 12 |
+| GPIO | 14 | 5   | 6  | 7   | 13 | 16 | 17  | 8  | 42  | 9  | 10  | 11 | 12 |
 
 GPIO 41 drives the STBY pin of every driver module (high = awake).
 
-A high level on a bell's pin strikes the bell. These pins were chosen from the ESP32-S3 datasheet (v2.2, tables 2-1 and 2-2): none sets the boot mode, has a pull-up at reset or gives a high pulse at power-up. For more outputs, the free pins of the same kind are GPIO 1, 2, 14, 21, 35 to 38, 40 and 47. GPIO 15 carried E4 until 2026-12-06, when it stopped driving its bell (both wires and the driver channel tested good by swapping); E4 moved to GPIO 13. To keep off solenoid drivers: 18 (high pulse at power-up), 39 (pull-up at reset), 48 (the board's RGB LED on some boards), 0, 3, 45 and 46 (boot mode), 19 and 20 (USB), 43 and 44 (serial port).
+**GPIO 4 must stay unconnected on the current ESP32 board.** C4 was on GPIO 4 until 2026-12-15. That evening the board started restarting about every 0.6 s, even with nothing wired to it. A test of each pin on the bare board found GPIO 4 stuck high (it reads 1 with its pull-down on); every other bell pin, GPIO 41, 11 free pins and the WiFi tested good. Driving GPIO 4 low is what restarted the board, so the firmware no longer uses it: C4 is on GPIO 14, on the same driver input. A wire from GPIO 4 to a driver input would hold that solenoid on. It happened about five minutes into playing on a switching power supply with the volume on soft, where the machine had been on the power bank with the volume on light; D7, the module on that pin, is the suspect but was not proven faulty.
+
+A high level on a bell's pin strikes the bell. These pins were chosen from the ESP32-S3 datasheet (v2.2, tables 2-1 and 2-2): none sets the boot mode, has a pull-up at reset or gives a high pulse at power-up. For more outputs, the free pins of the same kind are GPIO 1, 2, 21, 35 to 38, 40 and 47. GPIO 15 carried E4 until 2026-12-06, when it stopped driving its bell (both wires and the driver channel tested good by swapping); E4 moved to GPIO 13. To keep off solenoid drivers: 18 (high pulse at power-up), 39 (pull-up at reset), 48 (the board's RGB LED on some boards), 0, 3, 45 and 46 (boot mode), 19 and 20 (USB), 43 and 44 (serial port).
 
 ## DRV8833 modules
 
@@ -76,7 +78,7 @@ Each channel is an H-bridge, made to drive a motor both ways. A solenoid only pu
 
 | Solenoid | Bell | GPIO | Driver input | Driver output |
 |----------|------|------|--------------|---------------|
-| S1       | C4   | 4    | D7.AIN2      | D7.AO2        |
+| S1       | C4   | 14   | D7.AIN2      | D7.AO2        |
 | S2       | C#4  | 5    | D7.BIN2      | D7.BO2        |
 | S3       | D4   | 6    | D4.AIN2      | D4.AO2        |
 | S4       | D#4  | 7    | D6.BIN2      | D6.BO2        |
@@ -121,4 +123,4 @@ Until 2026-12-05, and for the calibration of 2026-11-29, the ESP32 drove two 74H
 
 ## PCB
 
-A carrier board is drawn in [pcb/](pcb/README.md) (KiCad schematic and board, not built). **It was drawn for the circuit with shift registers and does not match the machine any more**: it has to be redrawn for the direct wiring and the STBY rail, and its driver footprint has BO1 and BO2 the wrong way round.
+A carrier board for this circuit is drawn in [pcb-v2/](pcb-v2/README.md) (KiCad schematic and board, ordered on 2026-12-14, not assembled): same ESP32 pin per bell except C4, drawn on GPIO 4, STBY on GPIO 41, no shift register, no 3.3 V converter. It adds a protection resistor on every line to the drivers, a fuse, a 12 V measurement and holes for the unused ESP32 pins. Its pairing of bells and driver channels is its own, chosen so that the solenoid tracks do not cross. The earlier board in [pcb/](pcb/README.md) was drawn for the circuit with shift registers and has BO1 and BO2 the wrong way round.

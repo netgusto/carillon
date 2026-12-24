@@ -9,6 +9,8 @@ A carrier board for the machine as it is wired since 2026-12-06: each bell on it
 - **Manufacturing files**: `carillon-v2-gerbers.zip` (Gerber layers and drill file), written by the build.
 - **Checks**: KiCad reports no violation on the schematic (ERC) nor on the board (DRC), no unconnected pad and no difference between the two. The build also compares the board with the firmware: the 13 bell paths and the STBY line against `NOTE_PINS` and `DRIVERS_AWAKE_PIN` in `carillon.ino`.
 
+**C4 on this board, since 2026-12-15.** The board was drawn with C4 on GPIO 4. On the ESP32 board fitted on 2026-12-13 that pin is damaged, and the firmware now strikes C4 from GPIO 14 ([circuit.md](../circuit.md)). On this board GPIO 14 is the spare line: R15, D3.BIN2, D3.BO2 and pin 14 of J1, the last one. So with that ESP32, wire C4's solenoid to the last pin of J1 (the spare) and leave the first one empty. With an ESP32 whose GPIO 4 works and `NOTE_PINS` back to 4, C4 goes on the first pin as labelled. Until one of the two is changed, `tools/check_firmware.py` reports the C4 line as not matching, and `tools/build.sh` stops there.
+
 ## The circuit
 
 One bell: ESP32 pin → 2.2 kΩ → xIN2 of a driver channel → xO2 → J1 → solenoid → GND. xIN1 of every channel is grounded.
@@ -33,7 +35,7 @@ One bell: ESP32 pin → 2.2 kΩ → xIN2 of a driver channel → xO2 → J1 → 
 - **The GPIO of each bell is the firmware's**, so the same firmware runs on the hand-wired machine and on this board.
 - **The driver channel of some bells is not the hand-wired one** ([circuit.md](../circuit.md)): bells 3, 4, 7 to 10 and 13 sit on other channels here. On a board the pairing is free, and this one lets the 14 solenoid tracks reach J1 in bell order without crossing.
 - **STBY**: the STBY pin of every driver is on GPIO 41 through R16 (1 kΩ), and R1 (10 kΩ) holds it low. The drivers sleep, with their outputs off whatever their inputs do, from power-on, during a reset and while the ESP32 is flashed; the firmware raises GPIO 41 once every bell pin is low.
-- **Spare channel**: D3.B, on J1 pin 14 and GPIO 14. The firmware does not use that pin.
+- **Spare channel**: D3.B, on J1 pin 14 and GPIO 14. The firmware uses GPIO 14 for C4 since 2026-12-15 (see above).
 - **Protection resistors**: R2 to R15 (2.2 kΩ) sit in the lines of S1 to S14, R16 (1 kΩ) in the STBY line. The DRV8833 runs above its rated supply voltage here (see [circuit.md](../circuit.md)); a driver channel died and an ESP32 board stopped working in December 2026. When a driver fails and puts 12 V on its input, the resistor keeps the ESP32 pin to about 4 mA. They lie flat under the ESP32 board, so that board must stand on socket strips.
 - **Power**: 12 V on the screw terminal J4 (the machine's barrel jack is wired to it), through the fuse F1, to VM of the drivers and to PS1, which makes 5 V for the 5V pin of the ESP32 board. C3 (1000 µF on the 12 V) is optional: leave it out to keep the supply as it was calibrated.
 - **Fuse and diode**: F1 is a 5x20 mm fuse, 5 A slow-blow, the rating of the solenoid ground wire. D8 (1N5822) sits across the 12 V behind the fuse: with the supply wired backwards it conducts and holds the board at about -0.5 V until the fuse blows or the supply shuts down.

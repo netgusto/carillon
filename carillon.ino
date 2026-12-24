@@ -99,8 +99,11 @@ bool notesOn[13] = { false };
 // Pins with no role at boot, no pull-up at reset and no high pulse at power-up (ESP32-S3
 // datasheet v2.2, tables 2-1 and 2-2).
 // E4 was on GPIO 15 until 2026-12-06, when that pin stopped driving its bell.
+// C4 was on GPIO 4 until 2026-12-15. On the ESP32 board fitted on 2026-12-13 that pin is
+// damaged (stuck high): driving it low makes the board restart in a loop, so it must never
+// be an output on that board. Nothing may be wired to it either.
 //                         C4 C#4 D4 D#4  E4  F4 F#4 G4 G#4 A4 A#4  B4  C5
-const int NOTE_PINS[13] = {  4,  5, 6,  7, 13, 16, 17, 8, 42, 9, 10, 11, 12 };
+const int NOTE_PINS[13] = { 14,  5, 6,  7, 13, 16, 17, 8, 42, 9, 10, 11, 12 };
 
 // STBY of every driver module, high = awake. A 10 k resistor to ground holds the line low, so
 // the drivers sleep (outputs off whatever their inputs do) from power-on, during a reset and
