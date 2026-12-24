@@ -1,0 +1,9 @@
+# KiCad's per-user and temporary files
+*.kicad_prl
+*-backups/
+.history/
+fp-info-cache
+~*.lck
+*.rpt
+netlist.tmp.xml
+tools/__pycache__/

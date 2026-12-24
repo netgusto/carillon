@@ -23,7 +23,7 @@ Wiring, as the firmware expects it:
 
 GPIO 41 is the drivers' STBY line (high = awake), with a 10 kΩ resistor to ground.
 
-A high output energises the solenoid. The whole circuit (driver modules, solenoid wiring, power rails) is described in [circuit.md](circuit.md). A PCB is drawn in [pcb/](pcb/README.md), for the earlier circuit with shift registers: it is not built and has to be redrawn.
+A high output energises the solenoid. The whole circuit (driver modules, solenoid wiring, power rails) is described in [circuit.md](circuit.md). A PCB for this circuit is drawn in [pcb-v2/](pcb-v2/README.md), not built. [pcb/](pcb/README.md) is the earlier one, for the circuit with shift registers.
 
 ## Build and flash
 

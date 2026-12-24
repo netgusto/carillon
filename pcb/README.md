@@ -1,6 +1,6 @@
 # Carillon PCB
 
-> **Out of date since 2026-12-06.** This board was drawn for the circuit with two 74HC595 shift registers. The machine now drives each bell from its own ESP32 pin, with the drivers' STBY on GPIO 41 (see [circuit.md](../circuit.md)). The driver footprint also has BO1 and BO2 the wrong way round: the modules read VM, NC, GND, AO1, AO2, BO2, BO1, GND. Do not order it as it is.
+> **Out of date since 2026-12-06.** This board was drawn for the circuit with two 74HC595 shift registers. The machine now drives each bell from its own ESP32 pin, with the drivers' STBY on GPIO 41 (see [circuit.md](../circuit.md)). The driver footprint also has BO1 and BO2 the wrong way round: the modules read VM, NC, GND, AO1, AO2, BO2, BO1, GND. Do not order it as it is: revision 2, for the direct wiring, is in [../pcb-v2/](../pcb-v2/README.md).
 
 A carrier board for the circuit as it was until 2026-12-05: the ESP32 board, the seven DRV8833 modules and the two 74HC595 plug into sockets, and the wiring between them becomes tracks. Revision 1, **not ordered and not built yet**.
 
